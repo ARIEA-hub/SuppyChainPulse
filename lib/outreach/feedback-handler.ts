@@ -10,17 +10,20 @@
  *   2. **Resend/Svix signature**, when `OUTREACH_WEBHOOK_SIGNING_SECRET` is set: HMAC-SHA256 over
  *      `<svix-id>.<svix-timestamp>.<body>`, with a five-minute timestamp window against replay.
  *
- * NOT implemented, and required before pointing SES at this endpoint: verification of the SNS message
- * signature (`SigningCertURL` + `Signature`). Until it exists, the shared secret is the only thing
- * standing between a stranger and the suppression list — keep the URL secret, or terminate SNS
- * somewhere that verifies it. An SNS `SubscriptionConfirmation` is acknowledged and its `SubscribeURL`
- * logged, never fetched: following an attacker-supplied URL from an unauthenticated request is exactly
- * the server-side request forgery this endpoint must not perform.
+*   3. **SNS message signature** for the `ses` provider: the message is verified against the
+ *      certificate SNS signed it with (`lib/outreach/sns-signature.ts`), which proves it came from
+ *      SNS rather than from whoever learned the URL. Set `OUTREACH_SNS_VERIFY=off` only to terminate
+ *      SNS somewhere that already verifies it.
+ *
+ * An SNS `SubscriptionConfirmation` is acknowledged and its `SubscribeURL` logged, never fetched:
+ * following an attacker-supplied URL from an unauthenticated request is exactly the server-side
+ * request forgery this endpoint must not perform.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
 import { consoleLogger, type Logger } from "@/lib/logger";
 import { ingestFeedback, isFeedbackProvider, parseFeedback, FeedbackParseError } from "@/lib/outreach/feedback";
+import { verifySnsSignature, type SnsMessage, type VerifyOptions } from "@/lib/outreach/sns-signature";
 
 const SIGNATURE_TOLERANCE_SECONDS = 300;
 
@@ -60,6 +63,8 @@ export interface FeedbackHandlerDeps {
   env?: Record<string, string | undefined>;
   logger?: Logger;
   now?: number;
+  /** Injected in tests so the suite never fetches a certificate over the network. */
+  snsVerifyOptions?: VerifyOptions;
 }
 
 export async function handleFeedbackWebhook(
@@ -94,6 +99,21 @@ export async function handleFeedbackWebhook(
     if (!verified.ok) {
       logger.warn("Feedback webhook rejected: bad signature", { provider, reason: verified.reason });
       return json(401, { error: "invalid signature" });
+    }
+  }
+
+  // SES delivers through SNS, whose signature is the only proof the message is genuinely Amazon's.
+  if (provider === "ses" && env.OUTREACH_SNS_VERIFY?.trim().toLowerCase() !== "off") {
+    let message: SnsMessage;
+    try {
+      message = JSON.parse(body) as SnsMessage;
+    } catch {
+      return json(400, { error: "unparsable payload", reason: "body is not JSON" });
+    }
+    const verified = await verifySnsSignature(message, { now: deps.now, ...deps.snsVerifyOptions });
+    if (!verified.ok) {
+      logger.warn("Feedback webhook rejected: bad SNS signature", { provider, reason: verified.reason });
+      return json(401, { error: "invalid signature", reason: verified.reason });
     }
   }
 

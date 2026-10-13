@@ -64,7 +64,90 @@ function ItemCard({ item, mode }: { item: ReadoutItem; mode: ReadoutMode }) {
   );
 }
 
-export function ReadoutView({ readout, takenAt }: { readout: Readout; takenAt: Date }) {
+/**
+ * The accountable controls. Shown only in the technical view, only to a signed-in operator, and
+ * only as plain form posts — the session cookie is sameSite strict, which is what stops another
+ * site submitting these on an operator's behalf.
+ */
+function Controls({ operator }: { operator: string }) {
+  return (
+    <section className="mt-5 rounded-lg border border-dashed p-4">
+      <h2 className="text-sm font-semibold tracking-tight">Controls</h2>
+      <p className="mt-1 text-[12px] text-muted-foreground">
+        Signed in as <span className="font-medium">{operator}</span>. Every action below is recorded against
+        that name, and the database refuses it without one.
+      </p>
+
+      <form method="post" action="/api/operations/action" className="mt-3 flex flex-wrap items-end gap-2">
+        <input type="hidden" name="action" value="screen-stale" />
+        <button type="submit" className="rounded border px-3 py-1.5 text-[12px] hover:bg-muted">
+          Screen everyone the gate would refuse
+        </button>
+      </form>
+
+      <form method="post" action="/api/operations/action" className="mt-3 flex flex-wrap items-end gap-2">
+        <input type="hidden" name="action" value="approve-calibration" />
+        <label className="text-[11px] text-muted-foreground">
+          Calibration id
+          <input
+            name="calibrationId"
+            required
+            placeholder="uuid"
+            className="ml-2 w-72 rounded border bg-background px-2 py-1 font-mono text-[11px]"
+          />
+        </label>
+        <label className="text-[11px] text-muted-foreground">
+          Note
+          <input name="note" className="ml-2 w-56 rounded border bg-background px-2 py-1 text-[11px]" />
+        </label>
+        <button type="submit" className="rounded border px-3 py-1.5 text-[12px] hover:bg-muted">
+          Approve calibration
+        </button>
+      </form>
+
+      <form method="post" action="/api/operations/action" className="mt-3 flex flex-wrap items-end gap-2">
+        <input type="hidden" name="action" value="clear-review" />
+        <label className="text-[11px] text-muted-foreground">
+          Contractor id
+          <input
+            name="contractorId"
+            required
+            placeholder="uuid"
+            className="ml-2 w-72 rounded border bg-background px-2 py-1 font-mono text-[11px]"
+          />
+        </label>
+        <label className="text-[11px] text-muted-foreground">
+          Reason (required)
+          <input name="note" required className="ml-2 w-56 rounded border bg-background px-2 py-1 text-[11px]" />
+        </label>
+        <button type="submit" className="rounded border px-3 py-1.5 text-[12px] hover:bg-muted">
+          Clear screening review
+        </button>
+      </form>
+
+      <form method="post" action="/api/auth" className="mt-4">
+        <input type="hidden" name="intent" value="signout" />
+        <button type="submit" className="text-[11px] text-muted-foreground underline">
+          Sign out
+        </button>
+      </form>
+    </section>
+  );
+}
+
+export function ReadoutView({
+  readout,
+  takenAt,
+  operator = null,
+  signInAvailable = false,
+  flash,
+}: {
+  readout: Readout;
+  takenAt: Date;
+  operator?: string | null;
+  signInAvailable?: boolean;
+  flash?: { done: string | null; error: string | null };
+}) {
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6">
       <header>
@@ -96,17 +179,38 @@ export function ReadoutView({ readout, takenAt }: { readout: Readout; takenAt: D
         })}
       </nav>
 
+      {flash?.done !== undefined && flash.done !== null && (
+        <p className="mt-4 rounded border border-emerald-500/40 bg-emerald-500/5 p-3 text-[13px]">{flash.done}</p>
+      )}
+      {flash?.error !== undefined && flash.error !== null && (
+        <p className="mt-4 rounded border border-red-500/40 bg-red-500/5 p-3 text-[13px]">{flash.error}</p>
+      )}
+
       <section className="mt-5 space-y-3">
         {readout.items.map((item) => (
           <ItemCard key={item.id} item={item} mode={readout.mode} />
         ))}
       </section>
 
+      {readout.mode === "technical" && operator !== null && <Controls operator={operator} />}
+
       <footer className="mt-6 border-t pt-3 text-[11px] text-muted-foreground">
         <p>
-          Read at {takenAt.toISOString().replace("T", " ").slice(0, 19)} UTC. This page is read-only: actions
-          that change who gets contacted are accountable decisions and run from the command line, where they
-          record who made them.
+          Read at {takenAt.toISOString().replace("T", " ").slice(0, 19)} UTC.{" "}
+          {operator !== null
+            ? "Actions are recorded against the signed-in operator."
+            : readout.mode === "technical" && signInAvailable
+              ? "Read-only. Actions that change who gets contacted need a named operator."
+              : "Read-only. Actions that change who gets contacted run from the command line, where they record who made them."}
+          {operator === null && signInAvailable && (
+            <>
+              {" "}
+              <a className="underline" href="/login">
+                Sign in
+              </a>
+              .
+            </>
+          )}
         </p>
       </footer>
     </div>

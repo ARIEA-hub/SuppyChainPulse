@@ -9,7 +9,33 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { silentLogger } from "@/lib/logger";
 import { hasActiveConsent, recordConsent } from "@/lib/outreach/consent";
 import { parseFeedback } from "@/lib/outreach/feedback";
+import { createSign, generateKeyPairSync } from "node:crypto";
 import { handleFeedbackWebhook, verifySvixSignature } from "@/lib/outreach/feedback-handler";
+import { canonicalString, type SnsMessage } from "@/lib/outreach/sns-signature";
+
+/** A throwaway key pair standing in for the AWS SNS signing certificate. */
+const SNS_KEYS = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const SNS_CERT_PEM = SNS_KEYS.publicKey.export({ type: "spki", format: "pem" }).toString();
+
+function isSnsNotification(payload: unknown): payload is SnsMessage {
+  return typeof payload === "object" && payload !== null && "Type" in payload;
+}
+
+/** Sign an SNS payload the way Amazon would, so the handler's verification actually runs. */
+function snsSigned(message: SnsMessage): SnsMessage {
+  const signed: SnsMessage = {
+    ...message,
+    SignatureVersion: "2",
+    SigningCertURL: "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-test.pem",
+    Timestamp: message.Timestamp ?? "2026-10-13T12:00:00.000Z",
+    MessageId: message.MessageId ?? "00000000-0000-4000-8000-000000000000",
+    TopicArn: message.TopicArn ?? "arn:aws:sns:us-east-1:123456789012:ses-feedback",
+  };
+  const signer = createSign("RSA-SHA256");
+  signer.update(canonicalString(signed) ?? "", "utf8");
+  signed.Signature = signer.sign(SNS_KEYS.privateKey, "base64");
+  return signed;
+}
 import {
   compliantOutreach,
   createTestPool,
@@ -163,16 +189,29 @@ describe.skipIf(!hasTestDb)("feedback webhook", () => {
     await pool.query("TRUNCATE email_suppressions, unsubscribe_tokens, consent_records CASCADE");
   });
 
-  const post = (provider: string, payload: unknown, init: { secret?: string; env?: Record<string, string> } = {}) =>
-    handleFeedbackWebhook(
+  /**
+   * SES arrives through SNS, whose signature is verified for real (0013-era hardening). These tests
+   * are about ingestion rather than authenticity, so they sign the payload properly with a test key
+   * and inject the certificate — no network, and the genuine verification path still runs.
+   * `tests/outreach/sns-signature.test.ts` covers forgery and the rejection cases.
+   */
+  const post = (provider: string, payload: unknown, init: { secret?: string; env?: Record<string, string> } = {}) => {
+    const body = provider === "ses" && isSnsNotification(payload) ? snsSigned(payload) : payload;
+    return handleFeedbackWebhook(
       new Request(`https://app.demo.example/api/outreach/feedback/${provider}`, {
         method: "POST",
         headers: { "content-type": "application/json", ...(init.secret === undefined ? {} : { "x-webhook-secret": init.secret }) },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(body),
       }),
       provider,
-      { pool, env: init.env ?? ENV, logger: silentLogger },
+      {
+        pool,
+        env: init.env ?? ENV,
+        logger: silentLogger,
+        snsVerifyOptions: { fetchCertificate: async () => SNS_CERT_PEM },
+      },
     );
+  };
 
   const suppressions = async () =>
     (await pool.query("SELECT email_normalized, reason, source, note FROM email_suppressions ORDER BY email_normalized")).rows;

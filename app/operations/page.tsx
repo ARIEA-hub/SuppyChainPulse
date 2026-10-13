@@ -10,15 +10,17 @@
  *   /operations?view=business   the same items in finance and industry terms, with the numbers
  *   /operations?view=technical  identifiers, thresholds, table names and the exact command
  *
- * Read-only by design. Approving a calibration or clearing a sanctions review are accountable acts
- * that must record who made them, and this application has no authentication: a button here would
- * let anyone who can reach the port clear a sanctions review. Those actions stay in the CLIs, which
- * demand a named decider, until there is an identity to attribute them to.
+ * Read-only until an operator signs in. Approving a calibration or clearing a sanctions review are
+ * accountable acts that must record who made them, so the controls appear only with a session to
+ * attribute them to, and only in the technical view. With `OPERATOR_TOKENS` unset there is no
+ * sign-in at all and the page stays a read-only surface — unconfigured means closed, never open.
  *
  * A server component. It degrades rather than blanking: if the database is unreachable the page
  * says so plainly instead of throwing.
  */
+import { cookies } from "next/headers";
 import { ReadoutView } from "@/components/operations/readout-view";
+import { isAuthConfigured, loadAuthConfig, readSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { getPool } from "@/lib/db/pool";
 import { buildReadouts, isReadoutMode, type ReadoutMode } from "@/lib/operations/readout";
 import { loadOperationsSnapshot } from "@/lib/operations/snapshot";
@@ -36,8 +38,17 @@ export default async function OperationsPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const requested = (await searchParams).view;
+  const params = await searchParams;
+  const requested = params.view;
   const mode: ReadoutMode = isReadoutMode(requested) ? requested : "plain";
+
+  const authConfig = loadAuthConfig();
+  const session = readSession((await cookies()).get(SESSION_COOKIE)?.value, authConfig);
+  const operator = session.ok ? session.operator.name : null;
+  const flash = {
+    done: typeof params.done === "string" ? params.done : null,
+    error: typeof params.error === "string" ? params.error : null,
+  };
 
   // Only the read is guarded: constructing JSX inside a try would not catch render errors anyway,
   // and an error boundary is the right tool for those.
@@ -52,7 +63,15 @@ export default async function OperationsPage({
   }
 
   if (loaded !== null) {
-    return <ReadoutView readout={loaded.readout} takenAt={loaded.takenAt} />;
+    return (
+      <ReadoutView
+        readout={loaded.readout}
+        takenAt={loaded.takenAt}
+        operator={operator}
+        signInAvailable={isAuthConfigured(authConfig)}
+        flash={flash}
+      />
+    );
   }
 
   return (
