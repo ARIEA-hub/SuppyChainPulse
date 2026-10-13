@@ -1,0 +1,242 @@
+/**
+ * Loads official administrative boundaries into `jurisdiction_boundaries`, replacing the coarse
+ * `reference_fixture` outlines seeded by migration 0003.
+ *
+ * Sources are official and versioned:
+ *   - US: Census Bureau TIGER/Line 2024 (legal boundaries, including water areas: Great Lakes and
+ *     coastal waters to the state line). NAD83, EPSG:4269.
+ *   - Australia: ABS ASGS Edition 3 (2021) State and Territory boundaries. GDA2020, EPSG:7844.
+ * TIGER/Line rather than the generalised cartographic-boundary files, because those are clipped to
+ * the shoreline and generalised by hundreds of metres, enough to move a contractor across a county line.
+ *
+ * Pipeline per target (all in one transaction, so a failure changes nothing):
+ *   rings -> ST_BuildArea (holes by nesting) -> ST_MakeValid if needed -> ST_Transform to 4326
+ *   -> ST_Union of the selected records -> ST_Segmentize(0.1 deg) -> geography.
+ * NAD83 / GDA2020 -> WGS84 has no grid shift available here (PROJ network off), so PostGIS applies a
+ * ballpark transform: ~1-2 m, far below the matching radius and the source data's own accuracy.
+ *
+ * No simplification by default. Simplifying a state and its counties independently opens slivers
+ * between them where a contractor is "in the county but not the state", and a state policy would miss it.
+ *
+ * Replacing a boundary re-derives every contractor's jurisdiction (trigger from 0003). If a contractor
+ * falls outside every boundary, the load fails and names it, rather than leaving it unresolved.
+ */
+import { createHash } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
+import { readZippedShapefile, ringsToWkt, type Shapefile } from "@/lib/geo/shapefile";
+
+export interface BoundarySource {
+  /** Stable key, also the cached file name. */
+  key: string;
+  url: string;
+  /** Human description recorded in `source_detail`. */
+  description: string;
+  srid: number;
+  /** Must match the archive's .prj, so a changed or mislabelled file cannot be loaded with the wrong datum. */
+  datumPattern: RegExp;
+}
+
+export interface BoundaryTarget {
+  jurisdictionCode: string;
+  name: string;
+  adminLevel: number;
+  countryCode: string;
+  source: BoundarySource;
+  /** Which records of the source make up this jurisdiction (unioned). */
+  select: (attributes: Record<string, string>) => boolean;
+  /** Records the selection must match; guards against a source whose codes changed. */
+  expectedRecords: number;
+}
+
+const TIGER_STATES: BoundarySource = {
+  key: "tl_2024_us_state",
+  url: "https://www2.census.gov/geo/tiger/TIGER2024/STATE/tl_2024_us_state.zip",
+  description: "US Census Bureau TIGER/Line 2024, States and Equivalent Entities (tl_2024_us_state)",
+  srid: 4269,
+  datumPattern: /North_American_1983/,
+};
+
+const TIGER_COUNTIES: BoundarySource = {
+  key: "tl_2024_us_county",
+  url: "https://www2.census.gov/geo/tiger/TIGER2024/COUNTY/tl_2024_us_county.zip",
+  description: "US Census Bureau TIGER/Line 2024, Counties and Equivalent Entities (tl_2024_us_county)",
+  srid: 4269,
+  datumPattern: /North_American_1983/,
+};
+
+const ABS_STATES: BoundarySource = {
+  key: "STE_2021_AUST_SHP_GDA2020",
+  url:
+    "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs-edition-3/" +
+    "jul2021-jun2026/access-and-downloads/digital-boundary-files/STE_2021_AUST_SHP_GDA2020.zip",
+  description: "Australian Bureau of Statistics ASGS Edition 3, State and Territory 2021 (STE_2021_AUST_GDA2020)",
+  srid: 7844,
+  datumPattern: /GDA2020|Geocentric_Datum_of_Australia_2020/,
+};
+
+/**
+ * The jurisdictions this deployment operates in. Add a row per corridor; the source files are
+ * national, so a new US state or county is one more entry with its FIPS code.
+ */
+export const BOUNDARY_TARGETS: readonly BoundaryTarget[] = [
+  {
+    jurisdictionCode: "US-FEDERAL",
+    name: "United States (50 states, DC, Puerto Rico and island areas)",
+    adminLevel: 0,
+    countryCode: "USA",
+    source: TIGER_STATES,
+    // Federal programmes (e.g. Build America, Buy America) reach territories as well as states.
+    select: () => true,
+    expectedRecords: 56,
+  },
+  {
+    jurisdictionCode: "US-OH",
+    name: "Ohio",
+    adminLevel: 1,
+    countryCode: "USA",
+    source: TIGER_STATES,
+    select: (row) => row.STATEFP === "39",
+    expectedRecords: 1,
+  },
+  {
+    jurisdictionCode: "US-OH-FRANKLIN",
+    name: "Franklin County, Ohio",
+    adminLevel: 2,
+    countryCode: "USA",
+    source: TIGER_COUNTIES,
+    select: (row) => row.GEOID === "39049",
+    expectedRecords: 1,
+  },
+  {
+    jurisdictionCode: "AU-NSW",
+    name: "New South Wales",
+    adminLevel: 1,
+    countryCode: "AUS",
+    source: ABS_STATES,
+    select: (row) => row.STE_CODE21 === "1",
+    expectedRecords: 1,
+  },
+];
+
+export interface LoadedArchive {
+  source: BoundarySource;
+  shapefile: Shapefile;
+  sha256: string;
+}
+
+export function openArchive(source: BoundarySource, archive: Buffer): LoadedArchive {
+  const shapefile = readZippedShapefile(archive);
+  if (!source.datumPattern.test(shapefile.projection)) {
+    throw new Error(`${source.key}: .prj does not declare the expected datum (${source.datumPattern}); refusing to load`);
+  }
+  return { source, shapefile, sha256: createHash("sha256").update(archive).digest("hex") };
+}
+
+export interface BoundaryLoadReport {
+  jurisdictionCode: string;
+  records: number;
+  repairedRecords: number;
+  vertices: number;
+  areaKm2: number;
+}
+
+export interface JurisdictionChange {
+  company: string;
+  before: string;
+  after: string;
+}
+
+/**
+ * Replace each target's geometry inside `client`'s open transaction. The caller commits or rolls back.
+ */
+export async function replaceBoundaries(
+  client: PoolClient,
+  targets: readonly BoundaryTarget[],
+  archives: ReadonlyMap<string, LoadedArchive>,
+): Promise<{ reports: BoundaryLoadReport[]; changes: JurisdictionChange[] }> {
+  const before = await client.query<{ id: string; company_name: string; jurisdiction: string }>(
+    "SELECT id, company_name, jurisdiction FROM contractors",
+  );
+
+  await client.query("CREATE TEMP TABLE boundary_parts (code TEXT, geom geometry, repaired BOOLEAN) ON COMMIT DROP");
+  const reports: BoundaryLoadReport[] = [];
+
+  for (const target of targets) {
+    const archive = archives.get(target.source.key);
+    if (!archive) throw new Error(`no archive loaded for ${target.source.key}`);
+    const selected = archive.shapefile.records.filter((record) => target.select(record.attributes));
+    if (selected.length !== target.expectedRecords) {
+      throw new Error(
+        `${target.jurisdictionCode}: expected ${target.expectedRecords} record(s) in ${target.source.key}, found ${selected.length}`,
+      );
+    }
+
+    for (const record of selected) {
+      await client.query(
+        `WITH built AS (SELECT ST_BuildArea(ST_GeomFromText($2, $3::int)) AS g)
+         INSERT INTO boundary_parts (code, geom, repaired)
+         SELECT $1, ST_Transform(CASE WHEN ST_IsValid(g) THEN g ELSE ST_CollectionExtract(ST_MakeValid(g), 3) END, 4326),
+                NOT ST_IsValid(g)
+           FROM built`,
+        [target.jurisdictionCode, ringsToWkt(record.rings), target.source.srid],
+      );
+    }
+
+    const detail = `${target.source.description}; ${selected.length} record(s); sha256 ${archive.sha256}; ${target.source.url}`;
+    const { rows } = await client.query<{ repaired: number; vertices: number; area_km2: number }>(
+      `WITH merged AS (
+         SELECT ST_Multi(ST_Segmentize(ST_Union(geom), 0.1))::geography AS g,
+                count(*) FILTER (WHERE repaired)::int AS repaired
+           FROM boundary_parts WHERE code = $1
+       )
+       INSERT INTO jurisdiction_boundaries
+         (jurisdiction_code, name, admin_level, country_code, source, source_detail, boundary_geom)
+       SELECT $1, $2, $3, $4, 'authoritative', $5, g FROM merged
+       ON CONFLICT (jurisdiction_code) DO UPDATE SET
+         name = EXCLUDED.name, admin_level = EXCLUDED.admin_level, country_code = EXCLUDED.country_code,
+         source = EXCLUDED.source, source_detail = EXCLUDED.source_detail, boundary_geom = EXCLUDED.boundary_geom
+       RETURNING (SELECT repaired FROM merged) AS repaired,
+                 ST_NPoints(boundary_geom::geometry) AS vertices,
+                 (ST_Area(boundary_geom) / 1e6)::float8 AS area_km2`,
+      [target.jurisdictionCode, target.name, target.adminLevel, target.countryCode, detail],
+    );
+    reports.push({
+      jurisdictionCode: target.jurisdictionCode,
+      records: selected.length,
+      repairedRecords: rows[0].repaired,
+      vertices: rows[0].vertices,
+      areaKm2: rows[0].area_km2,
+    });
+  }
+
+  const after = new Map(
+    (await client.query<{ id: string; jurisdiction: string }>("SELECT id, jurisdiction FROM contractors")).rows.map(
+      (row) => [row.id, row.jurisdiction],
+    ),
+  );
+  const changes = before.rows
+    .filter((row) => after.get(row.id) !== row.jurisdiction)
+    .map((row) => ({ company: row.company_name, before: row.jurisdiction, after: after.get(row.id) ?? "(none)" }));
+  return { reports, changes };
+}
+
+/** Convenience wrapper: one transaction, rolled back when `dryRun`. */
+export async function loadBoundaries(
+  pool: Pool,
+  targets: readonly BoundaryTarget[],
+  archives: ReadonlyMap<string, LoadedArchive>,
+  options: { dryRun: boolean },
+): Promise<{ reports: BoundaryLoadReport[]; changes: JurisdictionChange[] }> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await replaceBoundaries(client, targets, archives);
+    await client.query(options.dryRun ? "ROLLBACK" : "COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
