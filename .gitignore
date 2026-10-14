@@ -52,3 +52,6 @@ __pycache__/
 
 # calibration reports (npm run embeddings:calibrate)
 /data/calibration/
+
+# Cached sanctions downloads (re-fetchable, not source)
+.cache/
