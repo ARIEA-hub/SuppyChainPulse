@@ -295,12 +295,20 @@ export function mapActivity(raw: RawActivity): PortActivityRecord | null {
   };
 }
 
-/** Daily activity for a date window. ArcGIS wants dates as `DATE 'yyyy-mm-dd'` in the where clause. */
+/**
+ * Daily activity for a date window. ArcGIS wants dates as `DATE 'yyyy-mm-dd'` in the where clause.
+ *
+ * Pass `until` and keep the windows short. Offset paging fails on very large result sets — a year
+ * across 2,065 ports is roughly 750,000 rows and the service rejects the deep offsets with
+ * "Invalid query parameters" — so a long history is fetched as a sequence of windows, each paging
+ * from zero.
+ */
 export async function fetchPortActivity(
   since: string,
-  options: FetchOptions & { portIds?: string[] } = {},
+  options: FetchOptions & { portIds?: string[]; until?: string } = {},
 ): Promise<PortActivityRecord[]> {
   const clauses = [`date >= DATE '${since}'`];
+  if (options.until !== undefined) clauses.push(`date < DATE '${options.until}'`);
   if (options.portIds !== undefined && options.portIds.length > 0) {
     clauses.push(`portid IN (${options.portIds.map((id) => `'${id}'`).join(",")})`);
   }

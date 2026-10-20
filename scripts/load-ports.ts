@@ -74,16 +74,28 @@ async function main(): Promise<void> {
     const since = sinceDate(days);
     console.log(`\nFetching daily activity since ${since} (this is the large one)…`);
 
-    const activity = await fetchPortActivity(since, {
-      onPage: (count) => process.stdout.write(`\r  port-days: ${count}`),
-    });
+    // Fetched and written one window at a time. Deep offset paging fails on a year of data — the
+    // service rejects the offsets outright — and holding three quarters of a million rows in memory
+    // to write them in one transaction is its own problem. Each window commits before the next.
+    const windowDays = 30;
+    let portDays = 0;
+    for (let start = days; start > 0; start -= windowDays) {
+      const from = sinceDate(start);
+      const to = sinceDate(Math.max(start - windowDays, 0));
+      const slice = await fetchPortActivity(from, {
+        until: to,
+        onPage: (count) => process.stdout.write(`
+  ${from} to ${to}: ${count}   `),
+      });
+      portDays += await withTransaction(pool, (client) => upsertPortActivity(client, slice));
+    }
     process.stdout.write("\n");
-    const transits = await fetchChokepointTransits(since);
 
-    const observations = await withTransaction(pool, async (client) => ({
-      portDays: await upsertPortActivity(client, activity),
-      chokepointDays: await upsertChokepointTransits(client, transits),
-    }));
+    const transits = await fetchChokepointTransits(since);
+    const observations = {
+      portDays,
+      chokepointDays: await withTransaction(pool, (client) => upsertChokepointTransits(client, transits)),
+    };
 
     console.table([
       { observation: "port-days", rows: observations.portDays },

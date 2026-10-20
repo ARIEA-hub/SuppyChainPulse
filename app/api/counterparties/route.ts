@@ -13,6 +13,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { loadAuthConfig, readSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { createCounterparty, IdentifierConflictError } from "@/lib/counterparties/store";
+import { maskIdentifier, redactIdentifiers } from "@/lib/security/secrets";
 import { getPool } from "@/lib/db/pool";
 import { consoleLogger } from "@/lib/logger";
 
@@ -93,10 +94,25 @@ export async function POST(request: Request): Promise<NextResponse> {
       counterpartyId: result.counterpartyId,
       consistent: result.crossCheck.consistent,
     });
+    // The operator typed these, so echoing them back discloses nothing new — but a response can be
+    // cached, logged by a proxy or pasted into a ticket, so it carries masked values only.
     return NextResponse.json({
       counterpartyId: result.counterpartyId,
       placeId: result.placeId,
-      crossCheck: result.crossCheck,
+      crossCheck: {
+        consistent: result.crossCheck.consistent,
+        findings: result.crossCheck.findings.map((finding) => ({
+          ...finding,
+          message: redactIdentifiers(finding.message),
+        })),
+        results: result.crossCheck.results.map((entry) => ({
+          kind: entry.kind,
+          ok: entry.ok,
+          confidence: entry.confidence,
+          issues: entry.issues,
+          masked: maskIdentifier(entry.kind, entry.normalized),
+        })),
+      },
     });
   } catch (error) {
     if (error instanceof IdentifierConflictError) {

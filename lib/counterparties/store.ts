@@ -18,6 +18,13 @@ import {
   type IdentifierKind,
 } from "@/lib/identity/identifiers";
 import type { LocationSource } from "@/lib/geo/geocoding";
+import {
+  createIdentifierCrypto,
+  EncryptionNotConfiguredError,
+  maskIdentifier,
+  redactFacts,
+  redactIdentifiers as redactIdentifiersIn,
+} from "@/lib/security/secrets";
 
 export type CounterpartyRole = "supplier" | "customer" | "logistics" | "own_facility" | "other";
 export type PlaceKind = "factory" | "warehouse" | "office" | "registered_office" | "port" | "site" | "other";
@@ -72,10 +79,13 @@ const IDENTIFIER_FIELDS: Array<[IdentifierKind, keyof CounterpartyIdentifiers]> 
 ];
 
 export class IdentifierConflictError extends Error {
-  constructor(public readonly kind: string, public readonly value: string) {
+  constructor(public readonly kind: string) {
+    // Deliberately does not echo the value. This message reaches an unauthenticated-ish surface —
+    // logs, monitoring, a support screenshot — and repeating the number would disclose another
+    // counterparty's registration to whoever triggered the collision.
     super(
-      `${kind.toUpperCase()} ${value} is already recorded against another counterparty. That is either a ` +
-        `duplicate record or two parties claiming the same registration — resolve it before continuing.`,
+      `This ${kind.toUpperCase()} is already recorded against another counterparty. That is either a duplicate ` +
+        `record or two parties claiming the same registration — resolve it before continuing.`,
     );
     this.name = "IdentifierConflictError";
   }
@@ -94,6 +104,8 @@ export async function createCounterparty(
   input: CreateCounterpartyInput,
 ): Promise<CreateCounterpartyResult> {
   const crossCheck = crossCheckIdentifiers(input.identifiers);
+  // Fail closed: without a key, statutory numbers are not stored at all rather than stored in clear.
+  const crypto = createIdentifierCrypto();
   const client: PoolClient = await pool.connect();
 
   try {
@@ -116,16 +128,19 @@ export async function createCounterparty(
       try {
         await client.query(
           `INSERT INTO counterparty_identifiers
-             (counterparty_id, kind, value_raw, value_normalized, confidence, is_valid, facts, issues, recorded_by)
-           VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::jsonb, $8::text[], $9)`,
+             (counterparty_id, kind, value_encrypted, value_fingerprint, value_masked, confidence,
+              is_valid, facts, issues, recorded_by)
+           VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::text[], $10)`,
           [
             counterpartyId,
             kind,
-            raw.trim(),
-            result.normalized,
+            crypto.encrypt(result.normalized),
+            crypto.fingerprint(kind, result.normalized),
+            maskIdentifier(kind, result.normalized),
             result.confidence,
             result.ok,
-            JSON.stringify(result.facts),
+            // A GSTIN's facts contain the PAN embedded in it — the very part masking hides.
+            JSON.stringify(redactFacts(result.facts)),
             result.issues,
             input.recordedBy,
           ],
@@ -134,23 +149,24 @@ export async function createCounterparty(
         // The partial unique index catches the same registration held by two counterparties.
         if (typeof error === "object" && error !== null && (error as { code?: string }).code === "23505") {
           await client.query("ROLLBACK");
-          throw new IdentifierConflictError(kind, result.normalized);
+          throw new IdentifierConflictError(kind);
         }
         throw error;
       }
 
       await client.query(
         `INSERT INTO counterparty_identifier_checks
-           (counterparty_id, kind, value_normalized, is_valid, confidence, issues, cross_check_findings, checked_by)
+           (counterparty_id, kind, value_fingerprint, is_valid, confidence, issues, cross_check_findings, checked_by)
          VALUES ($1::uuid, $2, $3, $4, $5, $6::text[], $7::jsonb, $8)`,
         [
           counterpartyId,
           kind,
-          result.normalized,
+          // The log records that a check happened, not the number it was about.
+          crypto.fingerprint(kind, result.normalized),
           result.ok,
           result.confidence,
           result.issues,
-          JSON.stringify(crossCheck.findings),
+          JSON.stringify(crossCheck.findings.map((finding) => ({ ...finding, message: redactIdentifiersIn(finding.message) }))),
           input.recordedBy,
         ],
       );
@@ -282,8 +298,8 @@ function rankConfidence(value: string | null): CounterpartySummary["bestConfiden
 export interface CounterpartyDetail extends CounterpartySummary {
   identifiers: Array<{
     kind: string;
-    valueRaw: string;
-    valueNormalized: string;
+    /** What a screen shows. The full value needs an audited reveal. */
+    valueMasked: string;
     confidence: string;
     isValid: boolean;
     issues: string[];
@@ -310,14 +326,14 @@ export async function getCounterparty(pool: Pool, id: string): Promise<Counterpa
   const [summary] = (await listCounterparties(pool, 1000)).filter((entry) => entry.id === id);
   const identifiers = await pool.query<{
     kind: string;
-    value_raw: string;
-    value_normalized: string;
+    value_masked: string;
     confidence: string;
     is_valid: boolean;
     issues: string[];
     facts: Record<string, string>;
   }>(
-    `SELECT kind, value_raw, value_normalized, confidence, is_valid, issues, facts
+    // Masked only. Reading the full value goes through revealIdentifier, which records who and why.
+    `SELECT kind, value_masked, confidence, is_valid, issues, facts
        FROM counterparty_identifiers WHERE counterparty_id = $1::uuid ORDER BY kind`,
     [id],
   );
@@ -346,8 +362,7 @@ export async function getCounterparty(pool: Pool, id: string): Promise<Counterpa
     ...summary,
     identifiers: identifiers.rows.map((row) => ({
       kind: row.kind,
-      valueRaw: row.value_raw,
-      valueNormalized: row.value_normalized,
+      valueMasked: row.value_masked,
       confidence: row.confidence,
       isValid: row.is_valid,
       issues: row.issues,
@@ -367,3 +382,56 @@ export async function getCounterparty(pool: Pool, id: string): Promise<Counterpa
     })),
   };
 }
+
+/**
+ * Read one identifier back in full.
+ *
+ * Masking is the default everywhere else, so this is the single place a complete statutory number
+ * leaves the database — and it writes an audit row first. The reason is required and stored, which
+ * is what makes a pattern of reveals reviewable rather than merely logged.
+ *
+ * The audit row is written before the plaintext is returned: if recording who looked fails, nobody
+ * looks.
+ */
+export async function revealIdentifier(
+  pool: Pool,
+  identifierId: string,
+  revealedBy: string,
+  reason: string,
+): Promise<{ kind: string; value: string }> {
+  if (revealedBy.trim() === "") throw new Error("A reveal must name who asked.");
+  if (reason.trim() === "") throw new Error("A reveal must record why: an unexplained one cannot be reviewed.");
+
+  const crypto = createIdentifierCrypto();
+  const { rows } = await pool.query<{ kind: string; value_encrypted: string }>(
+    "SELECT kind, value_encrypted FROM counterparty_identifiers WHERE id = $1::uuid",
+    [identifierId],
+  );
+  if (rows.length === 0) throw new Error("No such identifier.");
+
+  await pool.query(
+    "INSERT INTO identifier_reveals (identifier_id, revealed_by, reason) VALUES ($1::uuid, $2, $3)",
+    [identifierId, revealedBy, reason],
+  );
+
+  return { kind: rows[0].kind, value: crypto.decrypt(rows[0].value_encrypted) };
+}
+
+/** Find a counterparty by an identifier without ever querying on the plaintext. */
+export async function findByIdentifier(
+  pool: Pool,
+  kind: string,
+  value: string,
+): Promise<Array<{ counterpartyId: string; legalName: string }>> {
+  const crypto = createIdentifierCrypto();
+  const { rows } = await pool.query<{ counterparty_id: string; legal_name: string }>(
+    `SELECT i.counterparty_id, c.legal_name
+       FROM counterparty_identifiers i
+       JOIN counterparties c ON c.id = i.counterparty_id
+      WHERE i.kind = $1 AND i.value_fingerprint = $2`,
+    [kind, crypto.fingerprint(kind, value.toUpperCase().replace(/[^A-Z0-9]/g, ""))],
+  );
+  return rows.map((row) => ({ counterpartyId: row.counterparty_id, legalName: row.legal_name }));
+}
+
+export { EncryptionNotConfiguredError };
