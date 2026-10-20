@@ -57,11 +57,13 @@ describe.skipIf(!hasTestDb)("schema + migration runner", () => {
     );
     expect(geo.rows).toEqual([
       { f_table_name: "active_geographic_hazard_zones", srid: 4326, type: "Polygon" },
+      { f_table_name: "chokepoints", srid: 4326, type: "Point" },
       { f_table_name: "contractors", srid: 4326, type: "Point" },
       { f_table_name: "geographic_hazard_zones", srid: 4326, type: "Polygon" },
       { f_table_name: "jurisdiction_boundaries", srid: 4326, type: "MultiPolygon" },
       { f_table_name: "macro_signals", srid: 4326, type: "Point" },
       { f_table_name: "places", srid: 4326, type: "Point" },
+      { f_table_name: "ports", srid: 4326, type: "Point" },
       { f_table_name: "trade_lanes", srid: 4326, type: "LineString" },
       { f_table_name: "trade_nodes", srid: 4326, type: "Point" },
     ]);
@@ -193,6 +195,9 @@ describe.skipIf(!hasTestDb)("schema + migration runner", () => {
         "0013_append_only_allows_cascade.sql",
         "0014_match_embedding_space.sql",
         "0015_counterparties_and_places.sql",
+        "0016_ports_and_activity.sql",
+        "0017_port_share_units.sql",
+        "0018_widen_locode.sql",
       ]);
     });
 

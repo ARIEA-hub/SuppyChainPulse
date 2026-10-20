@@ -25,7 +25,8 @@
     "worker:secondary-verification": "tsx --env-file-if-exists=.env workers/secondary-verification.worker.ts",
     "compliance:screen": "tsx --env-file-if-exists=.env scripts/screen-contractors.ts",
     "calibrations": "tsx --env-file-if-exists=.env scripts/calibrations.ts",
-    "compliance:load-lists": "tsx --env-file-if-exists=.env scripts/load-sanctions-lists.ts"
+    "compliance:load-lists": "tsx --env-file-if-exists=.env scripts/load-sanctions-lists.ts",
+    "trade:load-ports": "tsx --env-file-if-exists=.env scripts/load-ports.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.127.0",
