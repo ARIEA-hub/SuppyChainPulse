@@ -11,7 +11,7 @@
  */
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { loadAuthConfig, readSession, SESSION_COOKIE } from "@/lib/auth/session";
+import { can, loadAuthConfig, readSession, SESSION_COOKIE, type Capability } from "@/lib/auth/session";
 import { recordManualScreening, screenStaleContractors } from "@/lib/compliance/sanctions-gate";
 import { getPool } from "@/lib/db/pool";
 import { consoleLogger } from "@/lib/logger";
@@ -34,6 +34,27 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const form = await request.formData();
   const action = String(form.get("action") ?? "");
+
+  // Authority is checked here, once, before anything happens. Hiding a control in the UI is a
+  // courtesy to the reader; this is the part that actually stops it.
+  const required: Record<string, Capability> = {
+    "approve-calibration": "approve_calibration",
+    "reject-calibration": "approve_calibration",
+    "screen-stale": "run_screening",
+    "clear-review": "clear_review",
+  };
+  const capability = required[action];
+  if (capability !== undefined && !can(session.operator, capability)) {
+    consoleLogger.warn("Operator action refused: insufficient authority", {
+      operator,
+      role: session.operator.role,
+      action,
+    });
+    return redirect(request, {
+      error: `Your profile (${session.operator.role.replace(/_/g, " ")}) cannot ${action.replace(/-/g, " ")}.`,
+    });
+  }
+
   const pool = getPool();
 
   try {

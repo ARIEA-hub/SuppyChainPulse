@@ -105,9 +105,36 @@ no sanctions list means nobody is cleared; no operator token means the console i
 
 ### Operator sessions
 
-Tokens are configured (`OPERATOR_TOKENS="Name=token"`), not registered — there is no signup, no
-password reset and no account enumeration surface. The session is an HMAC-signed cookie; removing an
-operator from the configuration invalidates their session immediately.
+Tokens are configured (`OPERATOR_TOKENS="Name:role=token"`), not registered — there is no signup,
+no password reset and no account enumeration surface. The session is an HMAC-signed cookie; removing
+an operator from the configuration invalidates their session immediately, and the **role is read
+from configuration on every request**, so a demotion takes effect at once rather than when the
+session happens to expire.
+
+### Profiles
+
+Capabilities, not a ladder. The authority this system grants is not ranked: clearing a sanctions
+review and approving a matching threshold are different jobs and neither implies the other.
+
+| Role | Can do |
+| --- | --- |
+| `viewer` | Read the console. Change nothing |
+| `data_entry` | Record counterparties, places and requirements |
+| `risk` | Run screening, clear reviews, reveal identifiers |
+| `approver` | Approve calibrations and intimations |
+| `admin` | All of the above |
+
+A risk reviewer cannot move the threshold that decides who gets contacted; an approver cannot read
+bank details. Controls a profile cannot use are **not rendered**, and the route refuses the action
+anyway — hiding a button is a courtesy to the reader, not a security measure.
+
+```bash
+npm run dev:credentials              # show the configured profiles and their tokens
+npm run dev:credentials -- --issue   # generate one token per profile, written to .env
+```
+
+Issued tokens land in `.env` and `docs/dev-credentials.local.md`, both gitignored. These are
+development credentials; a real deployment reads them from a secrets manager.
 
 ---
 

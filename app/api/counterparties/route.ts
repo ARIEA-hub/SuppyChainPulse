@@ -11,7 +11,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { loadAuthConfig, readSession, SESSION_COOKIE } from "@/lib/auth/session";
+import { can, loadAuthConfig, readSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { createCounterparty, IdentifierConflictError } from "@/lib/counterparties/store";
 import { maskIdentifier, redactIdentifiers } from "@/lib/security/secrets";
 import { getPool } from "@/lib/db/pool";
@@ -73,6 +73,12 @@ const bodySchema = z.object({
 export async function POST(request: Request): Promise<NextResponse> {
   const session = readSession((await cookies()).get(SESSION_COOKIE)?.value, loadAuthConfig());
   if (!session.ok) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  if (!can(session.operator, "enter_data")) {
+    return NextResponse.json(
+      { error: `Your profile (${session.operator.role.replace(/_/g, " ")}) cannot record counterparties.` },
+      { status: 403 },
+    );
+  }
 
   let parsed;
   try {

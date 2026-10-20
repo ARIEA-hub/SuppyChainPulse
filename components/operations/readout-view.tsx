@@ -69,22 +69,34 @@ function ItemCard({ item, mode }: { item: ReadoutItem; mode: ReadoutMode }) {
  * only as plain form posts — the session cookie is sameSite strict, which is what stops another
  * site submitting these on an operator's behalf.
  */
-function Controls({ operator }: { operator: string }) {
+function Controls({ operator, permissions }: { operator: string; permissions: Permissions }) {
+  const nothingPermitted =
+    !permissions.runScreening && !permissions.clearReview && !permissions.approveCalibration;
+
   return (
     <section className="mt-5 rounded-lg border border-dashed p-4">
       <h2 className="text-sm font-semibold tracking-tight">Controls</h2>
       <p className="mt-1 text-[12px] text-muted-foreground">
-        Signed in as <span className="font-medium">{operator}</span>. Every action below is recorded against
-        that name, and the database refuses it without one.
+        Signed in as <span className="font-medium">{operator}</span> ({permissions.role.replace(/_/g, " ")}).
+        Every action below is recorded against that name, and the database refuses it without one.
       </p>
 
+      {nothingPermitted && (
+        <p className="mt-3 text-[12px]">
+          This profile can read everything here and change none of it. That is what a viewer is for.
+        </p>
+      )}
+
+      {permissions.runScreening && (
       <form method="post" action="/api/operations/action" className="mt-3 flex flex-wrap items-end gap-2">
         <input type="hidden" name="action" value="screen-stale" />
         <button type="submit" className="rounded border px-3 py-1.5 text-[12px] hover:bg-muted">
           Screen everyone the gate would refuse
         </button>
       </form>
+      )}
 
+      {permissions.approveCalibration && (
       <form method="post" action="/api/operations/action" className="mt-3 flex flex-wrap items-end gap-2">
         <input type="hidden" name="action" value="approve-calibration" />
         <label className="text-[11px] text-muted-foreground">
@@ -104,7 +116,9 @@ function Controls({ operator }: { operator: string }) {
           Approve calibration
         </button>
       </form>
+      )}
 
+      {permissions.clearReview && (
       <form method="post" action="/api/operations/action" className="mt-3 flex flex-wrap items-end gap-2">
         <input type="hidden" name="action" value="clear-review" />
         <label className="text-[11px] text-muted-foreground">
@@ -124,6 +138,7 @@ function Controls({ operator }: { operator: string }) {
           Clear screening review
         </button>
       </form>
+      )}
 
       <form method="post" action="/api/auth" className="mt-4">
         <input type="hidden" name="intent" value="signout" />
@@ -135,16 +150,25 @@ function Controls({ operator }: { operator: string }) {
   );
 }
 
+export interface Permissions {
+  role: string;
+  runScreening: boolean;
+  clearReview: boolean;
+  approveCalibration: boolean;
+}
+
 export function ReadoutView({
   readout,
   takenAt,
   operator = null,
+  permissions = null,
   signInAvailable = false,
   flash,
 }: {
   readout: Readout;
   takenAt: Date;
   operator?: string | null;
+  permissions?: Permissions | null;
   signInAvailable?: boolean;
   flash?: { done: string | null; error: string | null };
 }) {
@@ -192,7 +216,9 @@ export function ReadoutView({
         ))}
       </section>
 
-      {readout.mode === "technical" && operator !== null && <Controls operator={operator} />}
+      {readout.mode === "technical" && operator !== null && permissions !== null && (
+        <Controls operator={operator} permissions={permissions} />
+      )}
 
       <footer className="mt-6 border-t pt-3 text-[11px] text-muted-foreground">
         <p>

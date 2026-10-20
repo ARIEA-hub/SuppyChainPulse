@@ -10,7 +10,7 @@
 import Link from "next/link";
 import { listCounterparties } from "@/lib/counterparties/store";
 import { getPool } from "@/lib/db/pool";
-import { isAuthConfigured, loadAuthConfig, readSession, SESSION_COOKIE } from "@/lib/auth/session";
+import { can, isAuthConfigured, loadAuthConfig, readSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +29,7 @@ function describe(error: unknown): string {
 export default async function CounterpartiesPage() {
   const session = readSession((await cookies()).get(SESSION_COOKIE)?.value, loadAuthConfig());
   const signedIn = session.ok;
+  const mayAdd = session.ok && can(session.operator, "enter_data");
 
   let rows: Awaited<ReturnType<typeof listCounterparties>> = [];
   let failure: string | null = null;
@@ -49,7 +50,7 @@ export default async function CounterpartiesPage() {
             identified and whether their addresses are precise enough to deliver to.
           </p>
         </div>
-        {signedIn ? (
+        {mayAdd ? (
           <Link
             href="/counterparties/new"
             className="shrink-0 rounded bg-foreground px-3 py-1.5 text-[13px] text-background"

@@ -20,7 +20,7 @@
  */
 import { cookies } from "next/headers";
 import { ReadoutView } from "@/components/operations/readout-view";
-import { isAuthConfigured, loadAuthConfig, readSession, SESSION_COOKIE } from "@/lib/auth/session";
+import { can, isAuthConfigured, loadAuthConfig, readSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { getPool } from "@/lib/db/pool";
 import { buildReadouts, isReadoutMode, type ReadoutMode } from "@/lib/operations/readout";
 import { loadOperationsSnapshot } from "@/lib/operations/snapshot";
@@ -45,6 +45,16 @@ export default async function OperationsPage({
   const authConfig = loadAuthConfig();
   const session = readSession((await cookies()).get(SESSION_COOKIE)?.value, authConfig);
   const operator = session.ok ? session.operator.name : null;
+  // Which controls to draw. The route checks authority again on submit; this only keeps the screen
+  // honest about what this profile can do.
+  const permissions = session.ok
+    ? {
+        role: session.operator.role,
+        runScreening: can(session.operator, "run_screening"),
+        clearReview: can(session.operator, "clear_review"),
+        approveCalibration: can(session.operator, "approve_calibration"),
+      }
+    : null;
   const flash = {
     done: typeof params.done === "string" ? params.done : null,
     error: typeof params.error === "string" ? params.error : null,
@@ -68,6 +78,7 @@ export default async function OperationsPage({
         readout={loaded.readout}
         takenAt={loaded.takenAt}
         operator={operator}
+        permissions={permissions}
         signInAvailable={isAuthConfigured(authConfig)}
         flash={flash}
       />

@@ -55,3 +55,6 @@ __pycache__/
 
 # Cached sanctions downloads (re-fetchable, not source)
 .cache/
+
+# Development sign-in credentials, generated locally. Never committed.
+docs/dev-credentials.local.md

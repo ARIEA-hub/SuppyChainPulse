@@ -27,8 +27,68 @@ export const SESSION_TTL_SECONDS = 12 * 60 * 60;
 const MIN_SECRET_LENGTH = 32;
 const MIN_TOKEN_LENGTH = 16;
 
+/**
+ * What a signed-in person is allowed to do.
+ *
+ * Capabilities rather than a rank, because the authority this system grants is not a ladder: the
+ * person who clears a sanctions review and the person who approves a matching threshold are
+ * different jobs, and neither implies the other. A risk reviewer has no business moving the
+ * threshold that decides who gets contacted, and an approver has no business reading bank details.
+ */
+export type Capability =
+  /** See the operations readout. Every signed-in profile has this. */
+  | "view"
+  /** Record counterparties, their identifiers and their places. */
+  | "enter_data"
+  /** Run denied-party screening across the book. */
+  | "run_screening"
+  /** Clear a screening review — an accountable judgement about a named party. */
+  | "clear_review"
+  /** Read a full statutory number back. Audited every time. */
+  | "reveal_identifier"
+  /** Promote or reject a calibration, which changes who gets contacted. */
+  | "approve_calibration"
+  /** Approve an intimation for dispatch. */
+  | "approve_intimation"
+  /** Assess a requirement against the supplier base. */
+  | "source_requirement";
+
+export type Role = "viewer" | "data_entry" | "risk" | "approver" | "admin";
+
+/**
+ * Role to capability. Deliberately explicit rather than inherited: reading this table is how
+ * somebody checks what a profile can do, and an inheritance chain hides exactly that.
+ */
+export const ROLE_CAPABILITIES: Record<Role, readonly Capability[]> = {
+  viewer: ["view"],
+  data_entry: ["view", "enter_data", "source_requirement"],
+  risk: ["view", "run_screening", "clear_review", "reveal_identifier"],
+  approver: ["view", "approve_calibration", "approve_intimation", "source_requirement"],
+  admin: [
+    "view",
+    "enter_data",
+    "run_screening",
+    "clear_review",
+    "reveal_identifier",
+    "approve_calibration",
+    "approve_intimation",
+    "source_requirement",
+  ],
+};
+
+export const ROLES = Object.keys(ROLE_CAPABILITIES) as Role[];
+
+export function isRole(value: unknown): value is Role {
+  return typeof value === "string" && (ROLES as string[]).includes(value);
+}
+
 export interface Operator {
   name: string;
+  role: Role;
+}
+
+export function can(operator: Operator, capability: Capability): boolean {
+  return ROLE_CAPABILITIES[operator.role].includes(capability);
 }
 
 export type SessionResult =
@@ -41,28 +101,48 @@ function constantTimeEquals(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+export interface ConfiguredOperator {
+  name: string;
+  role: Role;
+  token: string;
+}
+
 /**
- * Parse `OPERATOR_TOKENS`: `Amit=sometoken,Risk Ops=anothertoken`.
+ * Parse `OPERATOR_TOKENS`: `Amit:admin=sometoken,Risk Ops:risk=anothertoken`.
  *
  * A short token is rejected outright rather than accepted weakly — a four-character token on an
  * endpoint that can clear a sanctions review is not a smaller version of security, it is none.
+ *
+ * An entry with no role (`Name=token`, the format before roles existed) is accepted as a **viewer**.
+ * That keeps an existing deployment signing in rather than locking everybody out, while granting
+ * nothing dangerous — the fail-closed reading of an ambiguous configuration. An unrecognised role
+ * is dropped entirely, because guessing what somebody meant by a typo'd privilege level is the one
+ * place a helpful default does real harm.
  */
-export function parseOperators(raw: string | undefined): Map<string, string> {
-  const operators = new Map<string, string>();
+export function parseOperators(raw: string | undefined): Map<string, ConfiguredOperator> {
+  const operators = new Map<string, ConfiguredOperator>();
   if (!raw) return operators;
+
   for (const entry of raw.split(",")) {
     const separator = entry.indexOf("=");
     if (separator === -1) continue;
-    const name = entry.slice(0, separator).trim();
+    const identity = entry.slice(0, separator).trim();
     const token = entry.slice(separator + 1).trim();
-    if (name === "" || token.length < MIN_TOKEN_LENGTH) continue;
-    operators.set(name, token);
+    if (token.length < MIN_TOKEN_LENGTH) continue;
+
+    const roleSeparator = identity.lastIndexOf(":");
+    const name = roleSeparator === -1 ? identity : identity.slice(0, roleSeparator).trim();
+    const rawRole = roleSeparator === -1 ? "viewer" : identity.slice(roleSeparator + 1).trim();
+    if (name === "") continue;
+    if (!isRole(rawRole)) continue;
+
+    operators.set(name, { name, role: rawRole, token });
   }
   return operators;
 }
 
 export interface AuthConfig {
-  operators: Map<string, string>;
+  operators: Map<string, ConfiguredOperator>;
   secret: string | null;
 }
 
@@ -82,8 +162,8 @@ export function isAuthConfigured(config: AuthConfig): boolean {
 /** Which operator does this token belong to? Every candidate is compared, so timing says nothing. */
 export function operatorForToken(config: AuthConfig, token: string): Operator | null {
   let found: Operator | null = null;
-  for (const [name, expected] of config.operators) {
-    if (constantTimeEquals(token, expected)) found = { name };
+  for (const [, configured] of config.operators) {
+    if (constantTimeEquals(token, configured.token)) found = { name: configured.name, role: configured.role };
   }
   return found;
 }
@@ -117,9 +197,12 @@ export function readSession(cookie: string | undefined, config: AuthConfig, now:
 
   const name = Buffer.from(encodedName, "base64url").toString("utf8");
   // An operator removed from the configuration loses their session immediately, signature or not.
-  if (!config.operators.has(name)) return { ok: false, reason: "bad-signature" };
+  const configured = config.operators.get(name);
+  if (configured === undefined) return { ok: false, reason: "bad-signature" };
 
-  return { ok: true, operator: { name } };
+  // The role comes from the configuration, never from the cookie, so demoting somebody takes effect
+  // on their next request rather than when their session happens to expire.
+  return { ok: true, operator: { name, role: configured.role } };
 }
 
 /** Cookie attributes. `secure` is dropped on localhost so development over http still works. */
