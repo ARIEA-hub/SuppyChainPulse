@@ -1,9 +1,22 @@
-# Local development stack: Postgres (PostGIS + pgvector) and Redis (BullMQ).
-#   docker compose up -d
-#   npm run db:migrate
+# SupplyChainPulse.
+#
+# Two ways to run it, from one file:
+#
+#   docker compose up -d                      infrastructure only (Postgres, Redis, routing).
+#                                             Use this when developing with `npm run dev`.
+#   docker compose --profile app up -d        the whole application: migrations, web and workers.
+#                                             Nothing else to install or type. `start.cmd` does this.
+#
+# The application services sit behind the `app` profile so the development workflow keeps working:
+# without it, port 3000 stays free for `npm run dev`.
+#
+# They also use Redis database 1 rather than 0. BullMQ workers consume from a shared queue, so a
+# running stack would otherwise steal jobs from `npm test` and the queue tests would hang waiting
+# for work a container had already taken. Tests keep database 0 to themselves.
 #
 # timescale/timescaledb-ha bundles PostGIS and pgvector in one image (no upstream postgis or pgvector
-# image ships both). The migration runs CREATE EXTENSION itself; managed hosts (Supabase, Neon, RDS) work too.
+# image ships both). The migration runs CREATE EXTENSION itself; managed hosts (Supabase, Neon, RDS)
+# work too — point DATABASE_URL at them and skip the postgres service.
 services:
   postgres:
     image: timescale/timescaledb-ha:pg16
@@ -20,6 +33,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+    restart: unless-stopped
 
   redis:
     image: redis:7-alpine
@@ -30,6 +44,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    restart: unless-stopped
 
   # Phase 2: Python route-arbitrage and hedging service. Reads the trade network from Postgres;
   # also accepts an inline graph, so it stays useful if the database is down.
@@ -43,6 +58,86 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------------------------
+  # Application (profile: app)
+  # ---------------------------------------------------------------------------------------------
+
+  # Runs to completion before web and the workers start, so no process ever meets a schema it does
+  # not understand. Re-running it is a no-op: applied migrations are recorded.
+  migrate:
+    profiles: ["app"]
+    build:
+      context: .
+      target: worker
+    image: supplychainpulse/app:1.0.0
+    command: ["npx", "tsx", "scripts/migrate.ts"]
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/supplychainpulse
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    profiles: ["app"]
+    build:
+      context: .
+      target: web
+    image: supplychainpulse/web:1.0.0
+    env_file: [.env]
+    environment:
+      # Container hostnames override whatever the local .env points at.
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/supplychainpulse
+      REDIS_URL: redis://redis:6379/1
+      ROUTING_SERVICE_URL: http://routing:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker-ingestion:
+    profiles: ["app"]
+    build:
+      context: .
+      target: worker
+    image: supplychainpulse/app:1.0.0
+    command: ["npx", "tsx", "workers/signal-ingestion.worker.ts"]
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/supplychainpulse
+      REDIS_URL: redis://redis:6379/1
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker-pipeline:
+    profiles: ["app"]
+    build:
+      context: .
+      target: worker
+    image: supplychainpulse/app:1.0.0
+    command: ["npx", "tsx", "workers/signal-pipeline.worker.ts"]
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/supplychainpulse
+      REDIS_URL: redis://redis:6379/1
+      ROUTING_SERVICE_URL: http://routing:8000
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   pgdata:

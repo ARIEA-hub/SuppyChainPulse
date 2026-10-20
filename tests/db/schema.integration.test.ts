@@ -61,6 +61,7 @@ describe.skipIf(!hasTestDb)("schema + migration runner", () => {
       { f_table_name: "geographic_hazard_zones", srid: 4326, type: "Polygon" },
       { f_table_name: "jurisdiction_boundaries", srid: 4326, type: "MultiPolygon" },
       { f_table_name: "macro_signals", srid: 4326, type: "Point" },
+      { f_table_name: "places", srid: 4326, type: "Point" },
       { f_table_name: "trade_lanes", srid: 4326, type: "LineString" },
       { f_table_name: "trade_nodes", srid: 4326, type: "Point" },
     ]);
@@ -191,6 +192,7 @@ describe.skipIf(!hasTestDb)("schema + migration runner", () => {
         "0012_high_band_verification.sql",
         "0013_append_only_allows_cascade.sql",
         "0014_match_embedding_space.sql",
+        "0015_counterparties_and_places.sql",
       ]);
     });
 
