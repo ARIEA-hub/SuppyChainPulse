@@ -74,22 +74,40 @@ async function main(): Promise<void> {
     const since = sinceDate(days);
     console.log(`\nFetching daily activity since ${since} (this is the large one)…`);
 
-    // Fetched and written one window at a time. Deep offset paging fails on a year of data — the
-    // service rejects the offsets outright — and holding three quarters of a million rows in memory
-    // to write them in one transaction is its own problem. Each window commits before the next.
-    const windowDays = 30;
+    // Fetched and written one window at a time, for two reasons. Offset paging fails outright once
+    // a result set grows large — a 30-day window across 2,065 ports is about 62,000 rows, and the
+    // service rejected it at roughly 57,000 with "Invalid query parameters" — and holding a year in
+    // memory to write in one transaction is its own problem. Seven days is about 14,000 rows,
+    // comfortably inside the limit, and each window commits before the next is fetched.
+    const windowDays = Number(flag("window") ?? 7);
+    const failures: Array<{ from: string; to: string; reason: string }> = [];
     let portDays = 0;
+
     for (let start = days; start > 0; start -= windowDays) {
       const from = sinceDate(start);
       const to = sinceDate(Math.max(start - windowDays, 0));
-      const slice = await fetchPortActivity(from, {
-        until: to,
-        onPage: (count) => process.stdout.write(`
+      try {
+        const slice = await fetchPortActivity(from, {
+          until: to,
+          onPage: (count) => process.stdout.write(`
   ${from} to ${to}: ${count}   `),
-      });
-      portDays += await withTransaction(pool, (client) => upsertPortActivity(client, slice));
+        });
+        portDays += await withTransaction(pool, (client) => upsertPortActivity(client, slice));
+      } catch (error) {
+        // One bad window must not discard the rest of the year. Record it, carry on, and report it
+        // at the end — writes are idempotent, so a reported gap is refetched by re-running.
+        failures.push({ from, to, reason: error instanceof Error ? error.message : String(error) });
+      }
     }
     process.stdout.write("\n");
+
+    if (failures.length > 0) {
+      console.log(`${failures.length} window(s) failed and were skipped:`);
+      console.table(failures);
+      console.log("Re-run to fill them; writes are idempotent. A smaller --window= may help.");
+      process.exitCode = 1;
+    }
+
 
     const transits = await fetchChokepointTransits(since);
     const observations = {

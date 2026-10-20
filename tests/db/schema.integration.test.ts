@@ -199,6 +199,7 @@ describe.skipIf(!hasTestDb)("schema + migration runner", () => {
         "0017_port_share_units.sql",
         "0018_widen_locode.sql",
         "0019_encrypt_identifiers.sql",
+        "0020_supplier_capabilities.sql",
       ]);
     });
 
