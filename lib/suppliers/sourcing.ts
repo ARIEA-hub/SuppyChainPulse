@@ -246,12 +246,15 @@ export async function sourceRequirement(
 
       // Drafting is always allowed; the gate bites on approval and dispatch. Counting the ones that
       // could not currently be sent tells an operator what to fix before the campaign, not after.
-      const screening = await client.query<{ ok: boolean }>(
-        `SELECT coalesce(contractor_screening_ok(c.contractor_id), TRUE) AS ok
+      // Only a counterparty LINKED to a contractor can be blocked: that is exactly what the trigger
+      // checks. `contractor_screening_ok(NULL)` is false rather than null, so testing it without the
+      // link first reported every unlinked supplier as blocked — five out of six, all wrongly.
+      const screening = await client.query<{ blocked: boolean }>(
+        `SELECT c.contractor_id IS NOT NULL AND NOT contractor_screening_ok(c.contractor_id) AS blocked
            FROM counterparties c WHERE c.id = $1::uuid`,
         [assessment.supplierId],
       );
-      if (screening.rows[0]?.ok === false) blockedByScreening += 1;
+      if (screening.rows[0]?.blocked === true) blockedByScreening += 1;
 
       const inserted = await client.query(
         `INSERT INTO requirement_intimations (match_id, urgency, subject, body)

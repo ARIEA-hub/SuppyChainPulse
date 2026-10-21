@@ -57,6 +57,9 @@ Everything is read at run time; the container image holds no secrets. Copy `.env
 | `/operations?view=plain\|business\|technical` | pipeline state in three vocabularies |
 | `/counterparties` | the register: who we trade with, how well identified |
 | `/counterparties/new` | entry form with live identifier checks and map pin |
+| `/requirements` | what we need, with how many suppliers could supply each |
+| `/requirements/new` | record a specification, optionally assess suppliers at once |
+| `/requirements/[id]` | ranked supply options, the gaps, and the drafted intimations |
 | `/network` | map of facilities, counterparties, contractors, ports |
 | `/command` | procurement and logistics dashboard |
 | `/login` | operator sign-in |
@@ -185,6 +188,57 @@ npm run calibrations                    # the ledger, and drift against the conf
 ```
 
 Approving a calibration requires a named person. Nothing promotes one automatically.
+
+### Capability matching — a different question from §4
+
+Semantic matching above asks *does this contractor's description resemble this signal*. Capability
+matching asks *can this supplier's machines and materials actually produce this part*, which is a
+question about envelopes, not about words. A supplier whose catalogue never mentions the item can
+still make it; one whose marketing copy matches perfectly may be unable to hold the tolerance.
+
+A requirement is a list of attributes, each with a comparator (`at_least`, `one_of`, `includes_all`,
+`within_range`, `equals`) and a severity. Every supplier carries a capability record with process
+envelopes — a range, a set, or a flag — and the assessment compares the two attribute by attribute,
+producing one of:
+
+| Gap | Meaning | Added lead time |
+| --- | --- | --- |
+| `within_envelope` | already inside what they do | 0 |
+| `marginal_overshoot` | just outside, plausibly reachable | 2 weeks |
+| `material_substitution` | a directed, named swap (SS316L for SS316) | 1 week |
+| `process_missing` | the process is absent, not merely untuned | 8 weeks |
+| `certification_missing` | capable in metal, not approved on paper | 16 weeks |
+| `capacity_short` | can make it, not this many by then | 4 weeks |
+| `hard_limit` | physically cannot | — |
+| `unknown` | nothing stated either way | — |
+
+Substitutions are **directed**: offering 316L where 316 is specified is safe — lower carbon resists
+sensitisation at welds — while the reverse is not, so the pair is stored one way round only.
+
+The verdict and the ordering key off *effort*, not closeness. A one-week grade swap outranks a
+sixteen-week certification audit even when the second supplier looks nearer on paper, because in a
+shortage the useful question is who can ship soonest. A supplier with any `hard_limit` is
+`incapable`, is not listed as an option, and is counted separately so that *assessed and unable*
+stays distinguishable from *not assessed*.
+
+Each option states **what would have to change**, never a score. A buyer ringing a supplier needs
+the sentence "your 316L would do", not "0.83".
+
+### Intimations
+
+Where a requirement is driven by a regulation with an enforcement date, the whole market needs the
+same thing on the same day. Suppliers told early can reserve capacity rather than compete for it, so
+sourcing drafts a message per contactable supplier — one wording for those who already qualify,
+another that lists the changes for those who would have to adapt.
+
+Nothing is ever sent. A draft must be approved or withheld by a profile holding
+`approve_intimation`, withholding demands a reason, and a decision cannot be revisited — reversing
+one quietly would erase why the current state is current. There is no sender; approval only queues.
+
+```
+drafted ──approve──▶ approved ──(no sender exists)──▶ sent
+   └─────withhold──▶ withheld  (reason required)
+```
 
 ---
 
@@ -376,8 +430,10 @@ Two floating-point traps are handled explicitly, both the same class as the matc
 Stated plainly, because a guide that implies completeness is misleading.
 
 - **No email sender.** Nothing is ever actually sent. No SPF, DKIM or DMARC.
-- **No supplier-capability matching or notification.** Connecting a requirement to suppliers who
-  could produce it — including those who could with alteration — is designed but unbuilt.
+- **Suppliers are never screened unless linked to a contractor.** The approval trigger refuses an
+  intimation for a counterparty whose linked contractor has no current clear screening result, but a
+  supplier with no such link is not screened at all. Approving one is a human judgement with no gate
+  behind it — see §3.
 - **No infrastructure as code, secrets manager or observability.** Credentials sit in `.env`.
 - **Personas 1–3** (mobile alert feed, Kanban studio, API/webhook portal) are advertised on the
   landing page and do not exist.
