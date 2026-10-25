@@ -52,10 +52,42 @@ describe.skipIf(!hasTestDb)("the regulatory candidate queue", () => {
   });
 
   describe("the source registry", () => {
-    it("ships the one source with a real machine interface, and its licence", async () => {
-      const [source] = await listSources(pool);
-      expect(source).toMatchObject({ code: SOURCE, defaultJurisdiction: "US-FEDERAL", enabled: true });
-      expect(source.licenceNote).toMatch(/17 U.S.C. 105/);
+    it("ships the Federal Register enabled, with its licence and automation on", async () => {
+      const sources = await listSources(pool);
+      const federal = sources.find((row) => row.code === SOURCE);
+      expect(federal).toMatchObject({ defaultJurisdiction: "US-FEDERAL", enabled: true, autoPromote: true });
+      expect(federal?.licenceNote).toMatch(/17 U.S.C. 105/);
+    });
+
+    it("registers the sources that have no machine interface, disabled, rather than omitting them", async () => {
+      // A registry that lists only what is easy to poll implies the rest does not exist.
+      const sources = await listSources(pool);
+      for (const code of ["IN_EGAZETTE", "IN_DPIIT_QCO", "US_STATE_REGISTERS"]) {
+        const manual = sources.find((row) => row.code === code);
+        expect(manual).toMatchObject({ apiBase: null, enabled: false, autoPromote: false });
+        expect(manual?.licenceNote.length).toBeGreaterThan(40);
+      }
+    });
+
+    it("has EUR-Lex enabled, keyless, and without automation", async () => {
+      const eurlex = (await listSources(pool)).find((row) => row.code === "EU_EURLEX");
+      // CELLAR needs no registration — that requirement is for the separate SOAP service. What
+      // had kept this off was the missing EU boundary, which 0024 supplies.
+      expect(eurlex).toMatchObject({ enabled: true, defaultJurisdiction: "EU", autoPromote: false });
+      expect(eurlex?.apiBase).toContain("publications.europa.eu");
+      expect(eurlex?.licenceNote).toMatch(/no registration and no key/);
+    });
+
+    it("points the Indian sources at India once there is an India to point at", async () => {
+      const sources = await listSources(pool);
+      for (const code of ["IN_EGAZETTE", "IN_DPIIT_QCO"]) {
+        // Still disabled, but for the right reason now: neither publishes anything to poll.
+        expect(sources.find((row) => row.code === code)).toMatchObject({
+          defaultJurisdiction: "IN",
+          enabled: false,
+          apiBase: null,
+        });
+      }
     });
   });
 
@@ -104,9 +136,9 @@ describe.skipIf(!hasTestDb)("the regulatory candidate queue", () => {
       await ingestDocuments(pool, SOURCE, [document(), document({ documentNumber: "b", publishedOn: "2026-10-24" })]);
       await recordPoll(pool, SOURCE, "2026-10-24");
 
-      const [source] = await listSources(pool);
-      expect(source.lastDocumentDate).toBe("2026-10-24");
-      expect(source.lastPolledAt).not.toBeNull();
+      const source = (await listSources(pool)).find((row) => row.code === SOURCE);
+      expect(source?.lastDocumentDate).toBe("2026-10-24");
+      expect(source?.lastPolledAt).not.toBeNull();
     });
   });
 

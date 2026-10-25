@@ -321,6 +321,31 @@ proves a bank account belongs to the payee.
 
 ## 6. Places and precision
 
+### Jurisdiction boundaries
+
+Six are loaded from official sources: US Census TIGER/Line 2024 (`US-FEDERAL`, `US-OH`,
+`US-OH-FRANKLIN`), ABS ASGS Edition 3 (`AU-NSW`), and Eurostat GISCO 2024 (`IN`, `EU`). A policy
+reaches a contractor only through `ST_Intersects` against one of these, so a missing boundary is
+not a cosmetic gap — it means the rules of that place reach nobody.
+
+**A boundary can be valid and wrong.** `ST_BuildArea` does not node its input. GISCO's India record
+has rings that cross at the disputed boundaries, so it polygonised into the fragments that happened
+to close and silently discarded the mainland: **10,319 km² against an expected 2.97 million**, and
+`ST_IsValid` called the result *Valid Geometry*. The repair check could never have caught it,
+because nothing was malformed. `ST_Node` + `ST_UnaryUnion` before building fixes it and is a no-op
+for well-formed records — every US and Australian boundary is unchanged to the square kilometre.
+The EU was wrong the same way and quietly gained 355,000 km² when the fix landed.
+
+The lesson is the one this codebase keeps relearning: a number that looks plausible is not checked.
+India at 10,319 km² only announced itself because somebody compared it to what India is.
+
+**GISCO depicts disputed boundaries from an EU statistical standpoint**, which is not necessarily
+the depiction required of maps published in India. It is used here to decide which jurisdiction a
+point falls in, never to draw a map. If this system ever displays an Indian map, Survey of India
+data should replace it.
+
+### Address precision
+
 Every address records **how its coordinates were obtained**:
 
 | Source | Meaning | Deliverable? |
@@ -496,35 +521,84 @@ npm run regulatory -- --pending       # the queue
 npm run regulatory -- --show=<id>     # one document in full
 npm run regulatory -- --promote=<id> --trades=hvac,plumbing --by="Amit"
 npm run regulatory -- --dismiss=<id> --by="Amit" --note="agriculture, no trade we serve"
+npm run regulatory -- --trade-map          # the CFR table automation relies on
+npm run regulatory -- --auto --dry-run     # what would promote itself, and why the rest would not
+npm run regulatory -- --auto               # promote what qualifies, unattended
+npm run regulatory -- --auto-list          # what has gone through unattended
 ```
 
 ### What is connected, and what is not
 
 | Source | Interface | State |
 | --- | --- | --- |
-| US Federal Register | free JSON API, no key | **connected** |
-| EUR-Lex | web service, registration required | manual |
-| Indian e-Gazette | none published | manual |
-| US state registers | no uniform interface | manual |
+| US Federal Register | free JSON API, no key | **connected**, polling and auto-promotion on |
+| EUR-Lex (CELLAR) | free SPARQL, **no registration** | **connected**, polling; no auto-promotion |
+| Indian e-Gazette | none published | registered, manual |
+| DPIIT Quality Control Orders | none published | registered, manual |
+| US state registers | no uniform interface | registered, manual |
+
+**EUR-Lex needs no registration.** An earlier note here said it did; that is true of the separate
+SOAP web service and false of the Publications Office CELLAR SPARQL endpoint, which answered an
+anonymous query on 26 Oct 2026.
+
+Two things differ from the Federal Register and both change the mapping. **Entry into force is
+often staged** — Regulation (EU) 2026/2202 carries both 2026-10-22 and 2027-10-23 — so an act can
+have several dates, the earliest is taken, the rest are kept, and a staged act never
+auto-promotes. **Corrigenda look like rules**: a CELEX ending `R(01)` corrects an earlier act
+rather than creating an obligation, and they are dropped.
+
+CELLAR also returns sentinel dates. `1001-01-01` appears where entry into force is not stated, and
+Regulation (EU) 2026/2108 carries it alongside three real dates — taking "the earliest" without
+filtering would have put the year 1001 into a date quoted to a supplier.
+
+EU acts carry no CFR citation, so neither the triage map nor the trade map can say anything about
+them: every one queues for a person, and `auto_promote` is off for this source.
+
+A disabled source is still registered, with its terms. A registry that lists only what is easy to
+poll implies the rest does not exist, and an operator entering an Indian rule by hand still needs
+to know where it came from. **Quality Control Orders** are listed because they are the Indian
+instrument that most directly creates the demand this platform exists to anticipate: once a QCO is
+in force a product may not be made or sold without BIS certification, on a stated date.
 
 The registry is a table, not code, so adding a source is an operations act with a licence note
 attached. Only final rules are fetched: a proposed rule has no enforcement date and may never take
 effect, so telling a supplier to prepare capacity for one is telling them to prepare for a guess.
 
-### Nothing is promoted automatically
+### What promotes itself, and what waits
 
-A fetched document becomes a `policy_candidate`, never a policy. Promotion requires a named person
-to say which trades the rule binds and which jurisdiction it scopes to.
+The earlier position was that nothing may become a policy without a person, because a rule "states
+an agency and a CFR part, not `hvac`". That was half right. It is true of the **prose** and false
+of the **citation**: 40 CFR 745 is lead-based paint and always will be, and the trades that touches
+do not depend on anyone's judgement.
 
-This is not caution for its own sake — the mapping genuinely cannot be derived. A Federal Register
-rule states an agency and a CFR citation; it does not state `hvac`. And a policy with wrong
-`affected_trades` does not fail loudly: it matches the wrong contractors, who then receive email
-about a rule that does not apply to them.
+So a table of CFR parts whose subject matter is fixed carries the trades each implies
+(`npm run regulatory -- --trade-map` prints it). Four conditions, all required, and any one missing
+and the candidate queues exactly as before:
+
+1. the source has `auto_promote` switched on — off by default, per source;
+2. CFR triage put the document `in_scope`;
+3. the trade map matched its citation at **`certain`** confidence, the weakest of its matches;
+4. the register itself stated an enforcement date.
+
+Condition 4 catches most of what passes the others, and should. An intimation quotes that date to a
+supplier, so a guess there becomes a false statement in an email.
+
+On the live queue this promotes about one rule in fourteen. The run reports a line for every
+candidate either way, because *why was this not promoted* is asked far more often than the
+opposite, and a run that reported only its successes would make the queue look arbitrary.
+
+**The blast radius, stated plainly.** An auto-promoted policy makes matching contractors eligible
+for policy notices, which the matcher queues. It does not send them — dispatch is still a command
+somebody runs with their name on it, and the delivery gate (§3) still applies. So the worst case of
+a wrong mapping is queued outreach a person sees before it goes, not email that has already gone.
+
+Nothing is hidden afterwards: `--auto-list` shows what went through unattended, each policy
+carrying the map version that chose its trades and the CFR parts that drove it. A policy promoted
+by v1 stays attributable to v1 when v2 changes its mind.
 
 **The text suggester is weak and is treated as such.** On the first real poll of 31 rules it fired
 on exactly one document, and that hit was *"Mason District Hospital Heliport"* matching `masonry`.
-It is stored for a reviewer to glance at and is read by nothing — the promote path never consults
-it.
+It is stored for a reviewer to glance at and is read by nothing — neither promote path consults it.
 
 ### CFR triage
 
@@ -579,21 +653,20 @@ Stated plainly, because a guide that implies completeness is misleading.
 - **Hazard zones and lane geometry are empty.** Lanes therefore report as `unassessed` — which the
   system is careful to distinguish from safe.
 - **Nothing is ever `verified`** against an issuing register.
-- **One official source, not several.** Only the US Federal Register is connected (§9). EUR-Lex
-  needs registration for its web service, the Indian e-Gazette publishes no machine interface, and
-  no US state offers a uniform one — rules from those are entered by hand and carry no provenance.
-- **Jurisdiction coverage does not reach the supplier base.** Four boundaries are loaded
-  (`US-FEDERAL`, `US-OH`, `US-OH-FRANKLIN`, `AU-NSW`). Policy notices reach a contractor only by
-  `ST_Intersects` against one of those, and every counterparty in the system is Indian with no
-  Indian boundary loaded — so the regulatory path and the sourcing path still address disjoint
-  populations. State-scoped rules arriving through the federal register (a Virginia or Wyoming
-  programme approval) land as `US-FEDERAL` for want of a state boundary to scope them to.
+- **One source actually polling.** The US Federal Register. The EUR-Lex client is built and
+  tested and the endpoint needs no registration, but the source stays switched off until an EU
+  jurisdiction boundary exists. India and the US states publish nothing machine-readable, so rules
+  from them are entered by hand and carry no provenance.
+- **No US state boundaries.** Six are loaded: `US-FEDERAL`, `US-OH`, `US-OH-FRANKLIN`, `AU-NSW`,
+  `IN` and `EU`. State programme approvals arriving through the Federal Register (a Virginia or
+  Wyoming one) still land as `US-FEDERAL` for want of a state boundary to scope them to, so they
+  reach more contractors than the rule binds.
 - **A released rule does not reach suppliers by itself.** Policy notices go to *contractors* by
   trade overlap. Connecting a rule to the *suppliers who could make what it requires* happens only
   when a person records a requirement and cites the policy by hand.
-- **Mapping a rule to trades is entirely manual, and the suggester is weak.** See §9: on a real
-  poll of 31 rules the text matcher fired once and was wrong. CFR triage narrows the queue; it does
-  not fill in the trades.
+- **Trade mapping covers a deliberately narrow slice.** The CFR table (§9) promotes roughly one
+  rule in fourteen unattended; everything else needs a person, and widening the table to raise that
+  number would trade away the property that makes automation defensible.
 
 ---
 

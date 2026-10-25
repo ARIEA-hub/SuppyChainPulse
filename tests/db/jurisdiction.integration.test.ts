@@ -103,7 +103,16 @@ describe.skipIf(!hasTestDb)("jurisdiction boundaries — authoritative geometry"
            FROM jurisdiction_boundaries ORDER BY jurisdiction_code`,
       );
 
-      expect(rows.map((r) => r.jurisdiction_code)).toEqual(["AU-NSW", "US-FEDERAL", "US-OH", "US-OH-FRANKLIN"]);
+      // India and the EU join the fixture set in 0024: without a jurisdiction to scope them to,
+      // Indian rules and EU regulations have nowhere to go and reach nobody.
+      expect(rows.map((r) => r.jurisdiction_code)).toEqual([
+        "AU-NSW",
+        "EU",
+        "IN",
+        "US-FEDERAL",
+        "US-OH",
+        "US-OH-FRANKLIN",
+      ]);
       expect(rows.every((r) => r.valid && r.type === "MULTIPOLYGON" && r.source === "reference_fixture")).toBe(true);
     });
 

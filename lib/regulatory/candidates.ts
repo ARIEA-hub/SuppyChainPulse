@@ -26,6 +26,8 @@ export interface RegulatorySource {
   defaultJurisdiction: string;
   licenceNote: string;
   enabled: boolean;
+  /** Whether a document from here may become a policy unattended. Off unless switched on. */
+  autoPromote: boolean;
   lastPolledAt: string | null;
   lastDocumentDate: string | null;
 }
@@ -33,6 +35,7 @@ export interface RegulatorySource {
 export async function listSources(pool: Pool): Promise<RegulatorySource[]> {
   const { rows } = await pool.query<Record<string, string | boolean | null>>(
     `SELECT code, name, homepage, api_base, default_jurisdiction, licence_note, enabled,
+            auto_promote,
             to_char(last_polled_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS last_polled_at,
             last_document_date::text AS last_document_date
        FROM regulatory_sources ORDER BY code`,
@@ -45,6 +48,7 @@ export async function listSources(pool: Pool): Promise<RegulatorySource[]> {
     defaultJurisdiction: row.default_jurisdiction as string,
     licenceNote: row.licence_note as string,
     enabled: row.enabled as boolean,
+    autoPromote: row.auto_promote as boolean,
     lastPolledAt: row.last_polled_at as string | null,
     lastDocumentDate: row.last_document_date as string | null,
   }));
@@ -185,7 +189,7 @@ export interface Candidate {
 
 export async function listCandidates(
   pool: Pool,
-  options: { status?: Candidate["status"]; limit?: number; reviewableOnly?: boolean } = {},
+  options: { status?: Candidate["status"]; limit?: number; reviewableOnly?: boolean; sourceCode?: string } = {},
 ): Promise<Candidate[]> {
   const { rows } = await pool.query<Record<string, never>>(
     `SELECT id, source_code, document_number, title, abstract, url,
@@ -195,9 +199,10 @@ export async function listCandidates(
        FROM policy_candidates
       WHERE ($1::text IS NULL OR status = $1)
         AND ($3::boolean IS NOT TRUE OR scope <> 'out_of_scope')
+        AND ($4::text IS NULL OR source_code = $4)
       ORDER BY published_on DESC, document_number
       LIMIT $2`,
-    [options.status ?? null, options.limit ?? 50, options.reviewableOnly ?? false],
+    [options.status ?? null, options.limit ?? 50, options.reviewableOnly ?? false, options.sourceCode ?? null],
   );
   return rows.map((row: Record<string, unknown>) => ({
     id: row.id as string,
@@ -221,6 +226,8 @@ export async function listCandidates(
 
 export interface PromoteInput {
   candidateId: string;
+  /** Set when a trade map chose the trades rather than a person. */
+  automatic?: { mapVersion: string; rationale: string };
   /** The trades this rule actually binds. A human judgement; the suggestion is not consulted. */
   affectedTrades: readonly string[];
   /** Defaults to the source's jurisdiction. Must have a boundary loaded, or it reaches nobody. */
@@ -293,17 +300,28 @@ export async function promoteCandidate(pool: Pool, input: PromoteInput, deps: Po
   await pool.query(
     `UPDATE regulatory_policies
         SET source_code = $2, source_document_number = $3, source_url = $4,
-            published_on = $5::date, retrieved_at = clock_timestamp(), source_excerpt = $6
+            published_on = $5::date, retrieved_at = clock_timestamp(), source_excerpt = $6,
+            promoted_automatically = $7, trade_map_version = $8, trade_rationale = $9
       WHERE id = $1::uuid`,
-    [policyId, candidate.source_code, candidate.document_number, candidate.url, candidate.published_on, candidate.abstract],
+    [
+      policyId,
+      candidate.source_code,
+      candidate.document_number,
+      candidate.url,
+      candidate.published_on,
+      candidate.abstract,
+      input.automatic !== undefined,
+      input.automatic?.mapVersion ?? null,
+      input.automatic?.rationale ?? null,
+    ],
   );
 
   await pool.query(
     `UPDATE policy_candidates
         SET status = 'promoted', promoted_policy_id = $2::uuid, reviewed_by = $3,
-            reviewed_at = clock_timestamp()
+            reviewed_at = clock_timestamp(), promoted_automatically = $4
       WHERE id = $1::uuid`,
-    [input.candidateId, policyId, input.reviewedBy],
+    [input.candidateId, policyId, input.reviewedBy, input.automatic !== undefined],
   );
 
   return policyId;

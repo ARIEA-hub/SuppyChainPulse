@@ -202,6 +202,8 @@ describe.skipIf(!hasTestDb)("schema + migration runner", () => {
         "0020_supplier_capabilities.sql",
         "0021_email_delivery.sql",
         "0022_regulatory_sources.sql",
+        "0023_auto_promotion_and_more_sources.sql",
+        "0024_india_and_eu_jurisdictions.sql",
       ]);
     });
 

@@ -10,6 +10,10 @@
  *   npm run regulatory -- --promote=<id> --trades=hvac,plumbing --by="Amit"
  *   npm run regulatory -- --promote=<id> --trades=hvac --enforcement=2027-06-30 --by="Amit"
  *   npm run regulatory -- --dismiss=<id> --by="Amit" --note="agriculture, no trade we serve"
+ *   npm run regulatory -- --auto --dry-run              # what would promote itself, and why not
+ *   npm run regulatory -- --auto                        # promote what qualifies, unattended
+ *   npm run regulatory -- --auto-list                   # what has gone through unattended
+ *   npm run regulatory -- --trade-map                   # the CFR table automation relies on
  *
  * Polling contacts the Federal Register and nothing else. It is free and needs no key, but it is
  * still an outbound call to a government service, so it happens when asked rather than on a timer.
@@ -27,6 +31,8 @@ import { closePool, getPool } from "@/lib/db/pool";
 import { createDefaultEmbeddingProvider, loadEmbeddingConfig } from "@/lib/embeddings/provider";
 import { createSyntheticEmbeddingProvider } from "@/lib/embeddings/synthetic";
 import { consoleLogger } from "@/lib/logger";
+import { autoPromotePending, listAutoPromoted } from "@/lib/regulatory/auto-promote";
+import { describeTradeMap } from "@/lib/regulatory/trade-map";
 import {
   dismissCandidate,
   getSource,
@@ -37,6 +43,7 @@ import {
   recordPoll,
   regulatoryPosture,
 } from "@/lib/regulatory/candidates";
+import { fetchEuActs } from "@/lib/regulatory/eurlex";
 import { fetchFinalRules } from "@/lib/regulatory/federal-register";
 
 function flag(name: string): string | undefined {
@@ -63,12 +70,79 @@ async function main(): Promise<void> {
       console.log(`  jurisdiction: ${source.defaultJurisdiction}`);
       console.log(`  machine interface: ${source.apiBase ?? "none — this source is manual"}`);
       console.log(`  last polled: ${source.lastPolledAt ?? "never"}`);
+      console.log(`  auto-promote: ${source.autoPromote ? "ON — certain citations become policies unattended" : "off"}`);
       console.log(`  licence: ${source.licenceNote}`);
     }
     console.log(
-      "\nNot registered, and why: EUR-Lex requires registration for its web service; the Indian\n" +
-        "e-Gazette publishes no machine interface; no US state offers a uniform one. Rules from\n" +
-        "those are entered by hand and carry no source provenance.\n",
+      "\nA disabled source is still registered: an operator entering a rule by hand needs to know\n" +
+        "where it came from and on what terms, and a registry that lists only what is easy to poll\n" +
+        "implies the rest does not exist.\n" +
+        "\nEUR-Lex needs no registration — the CELLAR SPARQL endpoint is open, and the requirement\n" +
+        "people cite applies to the separate SOAP service. What keeps it switched off is that no EU\n" +
+        "boundary is loaded, so its rules would be scoped to US-FEDERAL and reach the wrong contractors.\n" +
+        "\nIndia publishes no machine-readable gazette, and US states have no uniform interface.\n",
+    );
+    return;
+  }
+
+  // --- the table automation relies on ----------------------------------------------------------
+  if (has("trade-map")) {
+    console.log("\nCFR parts whose subject is fixed enough to imply trades without a person:\n");
+    for (const row of describeTradeMap()) {
+      console.log(`  ${row.cfr.padEnd(18)} ${row.confidence.padEnd(8)} ${row.trades}`);
+      console.log(`  ${" ".repeat(18)} ${row.subject}`);
+    }
+    console.log("\nOnly 'certain' rows promote unattended. Everything else queues.\n");
+    return;
+  }
+
+  // --- what has gone through unattended ----------------------------------------------------------
+  if (has("auto-list")) {
+    const promoted = await listAutoPromoted(pool);
+    if (promoted.length === 0) {
+      console.log("Nothing has been promoted automatically.");
+      return;
+    }
+    console.log(`\n${promoted.length} policy(ies) promoted without a person:\n`);
+    for (const policy of promoted) {
+      console.log(`  ${policy.policyCode}  in force ${policy.enforcementDate}`);
+      console.log(`    ${policy.title.slice(0, 84)}`);
+      console.log(`    trades: ${policy.affectedTrades.join(", ")}  [${policy.mapVersion}]`);
+      console.log(`    because: ${policy.rationale}`);
+    }
+    console.log("");
+    return;
+  }
+
+  // --- promote what qualifies --------------------------------------------------------------------
+  if (has("auto")) {
+    const code = flag("source") ?? DEFAULT_SOURCE;
+    const dryRun = has("dry-run");
+    const embedding = loadEmbeddingConfig();
+    const fake = has("fake");
+    const provider = fake ? createSyntheticEmbeddingProvider() : createDefaultEmbeddingProvider(embedding);
+
+    const result = await autoPromotePending(
+      pool,
+      { sourceCode: code, dryRun, logger: consoleLogger },
+      { pool, embeddings: provider, canonicalWeight: embedding.canonicalWeight },
+    );
+
+    console.log(
+      `
+${result.considered} candidate(s) considered: ${result.promoted} ` +
+        `${dryRun ? "would promote" : "promoted"}, ${result.leftForReview} left for a person.
+`,
+    );
+    for (const item of result.items) {
+      const mark = item.outcome === "promoted" ? (dryRun ? "would go" : "promoted") : "waiting ";
+      console.log(`  ${mark}  ${item.documentNumber}  ${item.title.slice(0, 66)}`);
+      if (item.trades.length > 0) console.log(`            trades: ${item.trades.join(", ")}`);
+      console.log(`            ${item.reason}`);
+    }
+    console.log(
+      "\nAn auto-promoted policy makes matching contractors eligible for policy notices, which the" +
+        "\nmatcher queues. It does not send them: dispatch is still a command somebody runs.\n",
     );
     return;
   }
@@ -154,8 +228,12 @@ async function main(): Promise<void> {
     const limit = limitFlag === undefined ? 200 : Number.parseInt(limitFlag, 10);
     if (!Number.isInteger(limit) || limit < 1) throw new Error(`--limit must be a positive whole number, not ${limitFlag}`);
 
-    console.log(`Polling ${source.name} for final rules published since ${since} (limit ${limit})…`);
-    const documents = await fetchFinalRules({ since, limit, apiBase: source.apiBase });
+    console.log(`Polling ${source.name} for rules published since ${since} (limit ${limit})…`);
+    // One register per adapter. The shape they return is the same; how they say it is not.
+    const documents =
+      code === "EU_EURLEX"
+        ? await fetchEuActs({ since, limit, endpoint: source.apiBase })
+        : await fetchFinalRules({ since, limit, apiBase: source.apiBase });
     const result = await ingestDocuments(pool, code, documents);
     await recordPoll(pool, code, result.newestPublishedOn);
 

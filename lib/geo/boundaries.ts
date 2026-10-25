@@ -6,11 +6,13 @@
  *   - US: Census Bureau TIGER/Line 2024 (legal boundaries, including water areas: Great Lakes and
  *     coastal waters to the state line). NAD83, EPSG:4269.
  *   - Australia: ABS ASGS Edition 3 (2021) State and Territory boundaries. GDA2020, EPSG:7844.
+ *   - India and the EU: Eurostat GISCO reference countries 2024 (1:1M), already WGS84.
  * TIGER/Line rather than the generalised cartographic-boundary files, because those are clipped to
  * the shoreline and generalised by hundreds of metres, enough to move a contractor across a county line.
  *
  * Pipeline per target (all in one transaction, so a failure changes nothing):
- *   rings -> ST_BuildArea (holes by nesting) -> ST_MakeValid if needed -> ST_Transform to 4326
+ *   rings -> ST_Node + ST_UnaryUnion -> ST_BuildArea (holes by nesting) -> ST_MakeValid if needed
+ *   -> ST_Transform to 4326
  *   -> ST_Union of the selected records -> ST_Segmentize(0.1 deg) -> geography.
  * NAD83 / GDA2020 -> WGS84 has no grid shift available here (PROJ network off), so PostGIS applies a
  * ballpark transform: ~1-2 m, far below the matching radius and the source data's own accuracy.
@@ -75,6 +77,27 @@ const ABS_STATES: BoundarySource = {
 };
 
 /**
+ * Eurostat GISCO reference countries. Official EU statistical geodata, openly licensed, and the
+ * only one of these archives that is already WGS84 so no datum shift applies at all.
+ *
+ * It carries every country, not only European ones, which is what makes an Indian boundary
+ * available without a second source. That convenience comes with a caveat worth stating: GISCO
+ * depicts disputed boundaries from an EU statistical standpoint, which is not necessarily the
+ * depiction the Indian government requires of maps published in India. It is used here to decide
+ * which jurisdiction a contractor's point falls in, not to draw a map for anyone — but if this
+ * system ever displays an Indian map, Survey of India data should replace this for IND.
+ */
+const GISCO_COUNTRIES: BoundarySource = {
+  key: "CNTR_RG_01M_2024_4326",
+  url: "https://gisco-services.ec.europa.eu/distribution/v2/countries/shp/CNTR_RG_01M_2024_4326.shp.zip",
+  description:
+    "Eurostat GISCO reference countries 2024, 1:1 million, EPSG:4326 (CNTR_RG_01M_2024_4326). " +
+    "(C) EuroGeographics for the administrative boundaries.",
+  srid: 4326,
+  datumPattern: /WGS_1984|WGS 84/,
+};
+
+/**
  * The jurisdictions this deployment operates in. Add a row per corridor; the source files are
  * national, so a new US state or county is one more entry with its FIPS code.
  */
@@ -115,6 +138,29 @@ export const BOUNDARY_TARGETS: readonly BoundaryTarget[] = [
     source: ABS_STATES,
     select: (row) => row.STE_CODE21 === "1",
     expectedRecords: 1,
+  },
+  {
+    // Without this every counterparty in the register sits outside every boundary, so no Indian
+    // rule can be scoped to them and the regulatory path cannot reach the supplier base at all.
+    jurisdictionCode: "IN",
+    name: "India",
+    adminLevel: 0,
+    countryCode: "IND",
+    source: GISCO_COUNTRIES,
+    select: (row) => row.ISO3_CODE === "IND",
+    expectedRecords: 1,
+  },
+  {
+    // The EU as one jurisdiction, because a regulation binds the union rather than a member state.
+    // `EU_STAT` is GISCO's own membership flag, so this follows accessions without a code list
+    // here going stale. 'EUU' is the World Bank's alpha-3 for the union; ISO assigns none.
+    jurisdictionCode: "EU",
+    name: "European Union",
+    adminLevel: 0,
+    countryCode: "EUU",
+    source: GISCO_COUNTRIES,
+    select: (row) => row.EU_STAT === "T",
+    expectedRecords: 27,
   },
 ];
 
@@ -173,7 +219,14 @@ export async function replaceBoundaries(
 
     for (const record of selected) {
       await client.query(
-        `WITH built AS (SELECT ST_BuildArea(ST_GeomFromText($2, $3::int)) AS g)
+        // ST_Node + ST_UnaryUnion before building. ST_BuildArea does not node its input, so a
+        // record whose rings cross — GISCO's India does, at the disputed boundaries — polygonises
+        // into the fragments that happen to close and silently discards the mainland. India came
+        // out as 10,319 km² against an expected 2.97 million, and ST_IsValid called the result
+        // **valid**: the geometry was well formed and simply wrong, which is why the repair check
+        // below could never have caught it. Noding is a no-op for well-formed records (France and
+        // every US and AU boundary here are unchanged to the square kilometre).
+        `WITH built AS (SELECT ST_BuildArea(ST_UnaryUnion(ST_Node(ST_GeomFromText($2, $3::int)))) AS g)
          INSERT INTO boundary_parts (code, geom, repaired)
          SELECT $1, ST_Transform(CASE WHEN ST_IsValid(g) THEN g ELSE ST_CollectionExtract(ST_MakeValid(g), 3) END, 4326),
                 NOT ST_IsValid(g)
