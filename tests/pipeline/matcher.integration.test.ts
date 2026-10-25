@@ -277,8 +277,8 @@ describe.skipIf(!hasTestDb)("executeSignalPipeline — PostGIS + pgvector", () =
       await pool.query(
         `INSERT INTO matched_opportunities
            (signal_id, contractor_id, spatial_distance_miles, vector_cosine_score, match_tier,
-            disclosure_mode, match_status, generated_copy, unsubscribe_token)
-         VALUES ($1, $2, 5, 0.9, 'high_priority', 'masked', 'outreach_sent', $3, $4)`,
+            disclosure_mode, match_status, generated_copy, unsubscribe_token, sent_at)
+         VALUES ($1, $2, 5, 0.9, 'high_priority', 'masked', 'outreach_sent', $3, $4, clock_timestamp())`,
         [signalId, contractorId, copy, token],
       );
 

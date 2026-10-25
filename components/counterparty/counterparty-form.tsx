@@ -72,6 +72,8 @@ export function CounterpartyForm({ signedInAs }: { signedInAs: string }) {
   const [tradingName, setTradingName] = useState("");
   const [countryCode, setCountryCode] = useState("IND");
   const [role, setRole] = useState("supplier");
+  const [contactName, setContactName] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
   const [identifiers, setIdentifiers] = useState<CounterpartyIdentifiers>({});
 
   const [placeLabel, setPlaceLabel] = useState("");
@@ -139,6 +141,8 @@ export function CounterpartyForm({ signedInAs }: { signedInAs: string }) {
           tradingName: tradingName || undefined,
           countryCode,
           role,
+          contactName: contactName.trim() || undefined,
+          contactEmail: contactEmail.trim() || undefined,
           identifiers,
           place:
             placeLabel.trim() === ""
@@ -196,6 +200,28 @@ export function CounterpartyForm({ signedInAs }: { signedInAs: string }) {
               onChange={(event) => setTradingName(event.target.value)}
               className="mt-1 w-full rounded border bg-background px-2 py-1.5 text-sm"
             />
+          </label>
+          <label className="block text-[12px]">
+            Contact name
+            <input
+              value={contactName}
+              onChange={(event) => setContactName(event.target.value)}
+              className="mt-1 w-full rounded border bg-background px-2 py-1.5 text-sm"
+            />
+          </label>
+          <label className="block text-[12px]">
+            Contact email
+            <input
+              type="email"
+              value={contactEmail}
+              onChange={(event) => setContactEmail(event.target.value)}
+              placeholder="nobody is written to without this"
+              className="mt-1 w-full rounded border bg-background px-2 py-1.5 text-sm"
+            />
+            <span className="mt-1 block text-[11px] text-muted-foreground">
+              Where an intimation would go. Leave it blank and this supplier can be matched and ranked but
+              never contacted.
+            </span>
           </label>
           <label className="block text-[12px]">
             Country of registration

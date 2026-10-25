@@ -66,6 +66,8 @@ const bodySchema = z.object({
   tradingName: z.string().optional(),
   countryCode: z.string().length(3),
   role: z.enum(["supplier", "customer", "logistics", "own_facility", "other"]),
+  contactName: z.string().trim().min(1).optional(),
+  contactEmail: z.email().optional(),
   identifiers: identifierSchema,
   place: placeSchema.optional(),
 });

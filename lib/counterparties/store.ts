@@ -18,6 +18,7 @@ import {
   type IdentifierKind,
 } from "@/lib/identity/identifiers";
 import type { LocationSource } from "@/lib/geo/geocoding";
+import { normalizeEmail } from "@/lib/outreach/compliance";
 import {
   createIdentifierCrypto,
   EncryptionNotConfiguredError,
@@ -34,6 +35,9 @@ export interface CreateCounterpartyInput {
   tradingName?: string;
   countryCode: string;
   role: CounterpartyRole;
+  /** Who to write to, and under what name. Without an address nothing can ever be sent here. */
+  contactName?: string;
+  contactEmail?: string;
   identifiers: CounterpartyIdentifiers;
   place?: {
     label: string;
@@ -112,10 +116,19 @@ export async function createCounterparty(
     await client.query("BEGIN");
 
     const { rows } = await client.query<{ id: string }>(
-      `INSERT INTO counterparties (legal_name, trading_name, country_code, role)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO counterparties (legal_name, trading_name, country_code, role, contact_name, contact_email)
+       VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING id`,
-      [input.legalName.trim(), input.tradingName?.trim() || null, input.countryCode.toUpperCase(), input.role],
+      [
+        input.legalName.trim(),
+        input.tradingName?.trim() || null,
+        input.countryCode.toUpperCase(),
+        input.role,
+        input.contactName?.trim() || null,
+        // Normalised here because the column's CHECK insists on it: a stored address that differs
+        // only in case would miss every join against the suppression and token tables.
+        normalizeEmail(input.contactEmail ?? "") || null,
+      ],
     );
     const counterpartyId = rows[0].id;
 

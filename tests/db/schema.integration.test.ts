@@ -200,6 +200,8 @@ describe.skipIf(!hasTestDb)("schema + migration runner", () => {
         "0018_widen_locode.sql",
         "0019_encrypt_identifiers.sql",
         "0020_supplier_capabilities.sql",
+        "0021_email_delivery.sql",
+        "0022_regulatory_sources.sql",
       ]);
     });
 

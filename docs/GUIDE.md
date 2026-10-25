@@ -153,6 +153,8 @@ so no code path can bypass them.
 | Consent | Canada and Australia require consent before the first message (CASL, Spam Act) |
 | Verification hold | high scorers stating residential work are held, not dispatched |
 | Footer and token | copy must contain a valid unsubscribe link issued for that address |
+| Delivery | re-runs all of the above at the moment of sending, against the address on file *now* |
+| Double-send | one live or successful delivery per message, enforced by a unique index |
 
 ```bash
 npm run compliance:load-lists          # OFAC SDN + alternates: ~19,400 parties, free, no key
@@ -162,6 +164,60 @@ npm run compliance:screen -- --stale   # screen everyone the gate would refuse
 
 Loading a list **invalidates every clearance by design**. A clearance taken against last week's list
 says nothing about this week's designations.
+
+### Sending
+
+Two queues feed one sender: matches the pipeline put in `outreach_queued`, and intimations a person
+approved. Both are commercial email and both face the same gate, because the law does not care which
+part of the system wrote the message.
+
+**Every message that leaves is a row in `email_deliveries` first**, written before the provider is
+called and settled after. The compliance checks run on insert, so copy composed days ago cannot
+outrun an unsubscribe that arrived since — and a sender with a bug, a script run by hand, or a worker
+nobody has written yet all hit the same wall.
+
+| Provider | Sends? | Needs |
+| --- | --- | --- |
+| `file` | no — writes `.eml` to `EMAIL_OUTBOX_DIR` | nothing. The default |
+| `postmark` | yes | `POSTMARK_SERVER_TOKEN` |
+| `resend` | yes | `RESEND_API_KEY` |
+| `ses` | yes | `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
+
+These are exactly the three providers whose bounce and complaint webhooks are already parsed (§3).
+Adding a fourth that can send but whose bounces nobody reads would quietly destroy a sending domain's
+reputation, so the two lists are deliberately the same list.
+
+```bash
+npm run outreach:send                                  # what is queued, sent, stuck
+npm run outreach:send -- --dry-run                     # compose and gate everything, send nothing
+npm run outreach:send -- --send --by="Amit"            # actually send
+npm run outreach:send -- --stuck                       # claimed and never settled
+```
+
+`--send` is required, and `--by` with it: the ledger records who ran it. With `EMAIL_PROVIDER` unset
+the provider is `file`, so a deployment that has never thought about email cannot mail anybody by
+accident. Messages are plain text with no HTML part — an HTML message invites a tracking pixel, and
+this system does not report who opened anything.
+
+**Why the delivery row is committed before the provider call.** If the two shared a transaction, a
+crash in between would roll back the record of an email that had already gone out — the one failure
+that cannot be repaired, because nothing left behind would say it happened. A row stuck in `sending`
+instead says "we do not know", which is true. `--stuck` lists those, and settling one requires a
+person to say which way they are calling it and why:
+
+```bash
+npm run outreach:send -- --settle=<id> --delivered --by="Amit" --note="SES console shows it went"
+npm run outreach:send -- --settle=<id> --lost      --by="Amit" --note="no record at the provider"
+```
+
+Sending twice is prevented by a partial unique index on `(channel, subject_id)` covering live and
+successful rows, not by any check in the sender. Two senders racing produce one delivery and one
+unique violation. A failed attempt frees the slot; a successful one closes it forever. The ledger is
+append-only: a settled delivery cannot be deleted, re-opened, or have its result rewritten.
+
+**A counterparty with no `contact_email` can be matched and ranked but never contacted.** The sender
+reports it as a refusal rather than skipping it quietly, because a supplier nobody can reach is a
+gap in the data, not a fact about the supplier.
 
 ---
 
@@ -425,11 +481,94 @@ Two floating-point traps are handled explicitly, both the same class as the matc
 
 ---
 
-## 9. What is not built
+## 9. Official rule sources
+
+Everything downstream of a policy was built before anything fed it: a requirement cites a policy,
+the intimation names the rule and its enforcement date, the sender delivers it (§3). Until now the
+only thing filling `regulatory_policies` was the demo seed, so the first link in that chain was a
+person typing.
+
+```bash
+npm run regulatory                    # sources, and what is waiting
+npm run regulatory -- --sources       # what is registered, and on what terms
+npm run regulatory -- --poll          # fetch new final rules into the queue
+npm run regulatory -- --pending       # the queue
+npm run regulatory -- --show=<id>     # one document in full
+npm run regulatory -- --promote=<id> --trades=hvac,plumbing --by="Amit"
+npm run regulatory -- --dismiss=<id> --by="Amit" --note="agriculture, no trade we serve"
+```
+
+### What is connected, and what is not
+
+| Source | Interface | State |
+| --- | --- | --- |
+| US Federal Register | free JSON API, no key | **connected** |
+| EUR-Lex | web service, registration required | manual |
+| Indian e-Gazette | none published | manual |
+| US state registers | no uniform interface | manual |
+
+The registry is a table, not code, so adding a source is an operations act with a licence note
+attached. Only final rules are fetched: a proposed rule has no enforcement date and may never take
+effect, so telling a supplier to prepare capacity for one is telling them to prepare for a guess.
+
+### Nothing is promoted automatically
+
+A fetched document becomes a `policy_candidate`, never a policy. Promotion requires a named person
+to say which trades the rule binds and which jurisdiction it scopes to.
+
+This is not caution for its own sake — the mapping genuinely cannot be derived. A Federal Register
+rule states an agency and a CFR citation; it does not state `hvac`. And a policy with wrong
+`affected_trades` does not fail loudly: it matches the wrong contractors, who then receive email
+about a rule that does not apply to them.
+
+**The text suggester is weak and is treated as such.** On the first real poll of 31 rules it fired
+on exactly one document, and that hit was *"Mason District Hospital Heliport"* matching `masonry`.
+It is stored for a reviewer to glance at and is read by nothing — the promote path never consults
+it.
+
+### CFR triage
+
+What *does* work is the citation. A CFR title and part is a structured statement of which body of
+law a rule amends, and that is informative where prose is not. The same 31 rules triage to 14
+worth a reviewer's time.
+
+| Verdict | Meaning |
+| --- | --- |
+| `in_scope` | amends a body of law this platform's trades live under |
+| `out_of_scope` | amends one they demonstrably do not — fisheries, airspace, telecom, banking |
+| `unknown` | no citation, or a title the map does not cover |
+
+**`unknown` never means ignore.** The queue hides only `out_of_scope`, and `--all` shows everything,
+because a triage map is a judgement and a reviewer must be able to see past it. The asymmetry is
+deliberate: a wrong `unknown` costs a glance, a wrong `out_of_scope` costs a rule that suppliers
+needed to hear about.
+
+Part ranges matter more than titles. The first poll called four Coast Guard safety zones in scope
+purely because 33 CFR is "Navigable Waters" — so titles whose relevance is confined to part of them
+now say which part: Corps permits are 33 CFR 320–332 while 165 closes a stretch of water, PHMSA
+pipeline safety is 49 CFR 190–199, DOE appliance efficiency is 10 CFR 429–431, OSHA is 29 CFR 1900s.
+
+### Provenance
+
+A promoted policy carries `source_code`, `source_document_number`, `source_url`, `published_on`,
+`retrieved_at` and the abstract as it read when retrieved. Registers correct documents after
+publication, which is why the retrieved text is kept beside the link rather than only the link.
+
+Re-polling refreshes a candidate nobody has looked at yet and leaves a decided one untouched — the
+database refuses the update, so a poll cannot quietly reopen a review.
+
+---
+
+## 10. What is not built
 
 Stated plainly, because a guide that implies completeness is misleading.
 
-- **No email sender.** Nothing is ever actually sent. No SPF, DKIM or DMARC.
+- **No SPF, DKIM or DMARC.** The sender exists (§3) but the DNS records do not, and they depend on
+  which provider is chosen. Until they are published, mail from a real provider will be filed as
+  spam by Gmail and Yahoo whatever else is correct.
+- **Nothing is scheduled.** Sending is a command somebody runs, not a worker on a timer. That is
+  deliberate while the consent and bounce loops are young, but it means an approved intimation waits
+  until a person runs it.
 - **Suppliers are never screened unless linked to a contractor.** The approval trigger refuses an
   intimation for a counterparty whose linked contractor has no current clear screening result, but a
   supplier with no such link is not screened at all. Approving one is a human judgement with no gate
@@ -440,10 +579,25 @@ Stated plainly, because a guide that implies completeness is misleading.
 - **Hazard zones and lane geometry are empty.** Lanes therefore report as `unassessed` — which the
   system is careful to distinguish from safe.
 - **Nothing is ever `verified`** against an issuing register.
+- **One official source, not several.** Only the US Federal Register is connected (§9). EUR-Lex
+  needs registration for its web service, the Indian e-Gazette publishes no machine interface, and
+  no US state offers a uniform one — rules from those are entered by hand and carry no provenance.
+- **Jurisdiction coverage does not reach the supplier base.** Four boundaries are loaded
+  (`US-FEDERAL`, `US-OH`, `US-OH-FRANKLIN`, `AU-NSW`). Policy notices reach a contractor only by
+  `ST_Intersects` against one of those, and every counterparty in the system is Indian with no
+  Indian boundary loaded — so the regulatory path and the sourcing path still address disjoint
+  populations. State-scoped rules arriving through the federal register (a Virginia or Wyoming
+  programme approval) land as `US-FEDERAL` for want of a state boundary to scope them to.
+- **A released rule does not reach suppliers by itself.** Policy notices go to *contractors* by
+  trade overlap. Connecting a rule to the *suppliers who could make what it requires* happens only
+  when a person records a requirement and cites the policy by hand.
+- **Mapping a rule to trades is entirely manual, and the suggester is weak.** See §9: on a real
+  poll of 31 rules the text matcher fired once and was wrong. CFR triage narrows the queue; it does
+  not fill in the trades.
 
 ---
 
-## 10. Operational cautions
+## 11. Operational cautions
 
 - **Re-seeding the demo writes synthetic vectors.** Run `npm run embeddings:reembed` afterwards or
   the matcher correctly finds nothing.
