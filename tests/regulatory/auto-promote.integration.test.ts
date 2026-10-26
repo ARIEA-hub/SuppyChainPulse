@@ -21,8 +21,9 @@ const SOURCE = "US_FEDERAL_REGISTER";
 /** 40 CFR 282 at `certain` confidence, with a stated effective date: the qualifying shape. */
 const document = (overrides: Partial<RegulatoryDocument> = {}): RegulatoryDocument => ({
   documentNumber: "2026-21603",
-  title: "Nevada: Codification of Approved Underground Storage Tank Program",
-  abstract: "EPA is codifying Nevada's approved UST programme.",
+  // Deliberately names no state: a state in the title is itself a gate, tested separately below.
+  title: "Standards for Owners and Operators of Underground Storage Tanks",
+  abstract: "EPA is revising the technical standards for underground storage tanks.",
   url: "https://www.federalregister.gov/documents/2026/10/22/2026-21603/nevada",
   publishedOn: "2026-10-22",
   effectiveOn: "2026-12-21",
@@ -106,6 +107,19 @@ describe.skipIf(!hasTestDb)("automatic promotion", () => {
 
       const result = await run();
       expect(result.items[0].reason).toMatch(/No citation the trade map covers/);
+    });
+
+    it("waits when the title says the rule binds one state", async () => {
+      // Published federally, binds Nevada. Promoted at the source default it would reach every
+      // contractor in the country — which is what happened before this gate existed.
+      await ingestDocuments(pool, SOURCE, [
+        document({ title: "Nevada: Codification of Approved Underground Storage Tank Program" }),
+      ]);
+
+      const result = await run();
+
+      expect(result).toMatchObject({ promoted: 0, leftForReview: 1 });
+      expect(result.items[0].reason).toMatch(/--jurisdiction=US-NV/);
     });
 
     it("never sees a document triage put out of scope", async () => {

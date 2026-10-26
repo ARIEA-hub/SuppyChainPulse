@@ -139,3 +139,37 @@ export function classifyScope(
     .join(", ");
   return { scope: "unknown", reason: `Cites ${cited}, which this triage map does not cover.` };
 }
+
+/**
+ * US states this deployment has a boundary for, by the name a Federal Register title uses.
+ *
+ * Only states with loaded geometry appear. A state named here but without a boundary would be
+ * worse than one missing: `upsertPolicy` would refuse the promotion at the last step, after the
+ * document had already been judged promotable.
+ */
+const STATE_JURISDICTIONS: Readonly<Record<string, string>> = {
+  nevada: "US-NV",
+  ohio: "US-OH",
+  virginia: "US-VA",
+  wyoming: "US-WY",
+};
+
+/**
+ * The state a rule binds, when its title says so.
+ *
+ * The Federal Register carries state programme approvals as federal instruments — "Virginia:
+ * Approval of State Coal Combustion Residuals Permit Program", "Wyoming Regulatory Program" — and
+ * they bind one state while being published federally. Scoped to `US-FEDERAL` they would reach
+ * every contractor in the country about a rule that does not touch them, which is what happened to
+ * the Nevada underground-storage-tank approval before this existed.
+ *
+ * This reads a title, so it is a hint and not a finding: it is used to *withhold* a document from
+ * automation and to suggest a scope to a reviewer, never to set one unattended. "West Virginia"
+ * must not match "Virginia", hence the word boundary at the start.
+ */
+export function detectStateScope(title: string): { state: string; jurisdictionCode: string } | null {
+  const leading = /^([A-Z][a-z]+)\b\s*[:,]|^([A-Z][a-z]+)\s+Regulatory Program\b/.exec(title.trim());
+  const candidate = (leading?.[1] ?? leading?.[2] ?? "").toLowerCase();
+  const jurisdictionCode = STATE_JURISDICTIONS[candidate];
+  return jurisdictionCode === undefined ? null : { state: candidate, jurisdictionCode };
+}

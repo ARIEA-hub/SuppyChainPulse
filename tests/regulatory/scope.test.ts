@@ -6,7 +6,7 @@
  * exist to keep anyone from "improving" the map by making it decisive.
  */
 import { describe, expect, it } from "vitest";
-import { classifyScope } from "@/lib/regulatory/scope";
+import { classifyScope, detectStateScope } from "@/lib/regulatory/scope";
 
 const cite = (title: number | string, part: number | string | null = null) => ({
   title: String(title),
@@ -80,5 +80,37 @@ describe("classifying a rule by what it amends", () => {
     it("survives a citation whose title is not a number", () => {
       expect(classifyScope([{ title: "Subtitle B", part: null }]).scope).toBe("unknown");
     });
+  });
+});
+
+describe("spotting a rule that binds one state", () => {
+  it("reads the state out of a programme-approval title", () => {
+    // Real titles from the live register, all published federally and all binding one state.
+    expect(detectStateScope("Nevada: Codification of Approved Underground Storage Tank Program")).toEqual({
+      state: "nevada",
+      jurisdictionCode: "US-NV",
+    });
+    expect(detectStateScope("Wyoming Regulatory Program")).toEqual({ state: "wyoming", jurisdictionCode: "US-WY" });
+    expect(detectStateScope("Virginia: Approval of State Coal Combustion Residuals Permit Program")).toEqual({
+      state: "virginia",
+      jurisdictionCode: "US-VA",
+    });
+  });
+
+  it("does not read West Virginia as Virginia", () => {
+    // Different state, different boundary. Matching it to Virginia would scope a rule to the
+    // wrong place, which is the precise failure this is meant to prevent.
+    expect(detectStateScope("West Virginia: Something Else")).toBeNull();
+  });
+
+  it("says nothing about a title that names no state", () => {
+    expect(detectStateScope("Revision of National Environmental Policy Act Implementing Procedures")).toBeNull();
+    expect(detectStateScope("Airworthiness Directives; MD Helicopters")).toBeNull();
+  });
+
+  it("says nothing about a state with no boundary loaded", () => {
+    // Naming it would send a promotion to upsertPolicy that is refused at the last step, after
+    // the document had already been judged promotable.
+    expect(detectStateScope("Montana: Approval of Something")).toBeNull();
   });
 });

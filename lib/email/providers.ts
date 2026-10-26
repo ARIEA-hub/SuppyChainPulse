@@ -60,6 +60,15 @@ const configSchema = z.object({
   EMAIL_REPLY_TO: z.email().optional(),
   /** Where `file` writes. Relative paths resolve against the working directory. */
   EMAIL_OUTBOX_DIR: z.string().trim().min(1).default("outbox"),
+  /** The provider's DKIM selector for this domain, from their console. Needed to verify DKIM. */
+  EMAIL_DKIM_SELECTOR: z.string().trim().min(1).optional(),
+  /** Where aggregate DMARC reports go. Without it the policy is published blind. */
+  DMARC_REPORT_EMAIL: z.email().optional(),
+  /**
+   * Send even though SPF, DKIM or DMARC do not check out. A string, not a flag, because the only
+   * honest reason is one somebody is prepared to write down.
+   */
+  EMAIL_SKIP_DNS_CHECK_REASON: z.string().trim().min(10).optional(),
 
   POSTMARK_SERVER_TOKEN: z.string().trim().min(1).optional(),
   POSTMARK_MESSAGE_STREAM: z.string().trim().min(1).default("outbound"),

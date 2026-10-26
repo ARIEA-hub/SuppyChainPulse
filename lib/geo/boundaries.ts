@@ -139,6 +139,36 @@ export const BOUNDARY_TARGETS: readonly BoundaryTarget[] = [
     select: (row) => row.STE_CODE21 === "1",
     expectedRecords: 1,
   },
+  // States that have appeared in real polled rules as programme approvals. Each one is a rule the
+  // Federal Register carries as a federal instrument but which binds one state, so without its
+  // boundary the policy is stored against US-FEDERAL and reaches contractors it does not touch.
+  {
+    jurisdictionCode: "US-NV",
+    name: "Nevada",
+    adminLevel: 1,
+    countryCode: "USA",
+    source: TIGER_STATES,
+    select: (row) => row.STATEFP === "32",
+    expectedRecords: 1,
+  },
+  {
+    jurisdictionCode: "US-VA",
+    name: "Virginia",
+    adminLevel: 1,
+    countryCode: "USA",
+    source: TIGER_STATES,
+    select: (row) => row.STATEFP === "51",
+    expectedRecords: 1,
+  },
+  {
+    jurisdictionCode: "US-WY",
+    name: "Wyoming",
+    adminLevel: 1,
+    countryCode: "USA",
+    source: TIGER_STATES,
+    select: (row) => row.STATEFP === "56",
+    expectedRecords: 1,
+  },
   {
     // Without this every counterparty in the register sits outside every boundary, so no Indian
     // rule can be scoped to them and the regulatory path cannot reach the supplier base at all.

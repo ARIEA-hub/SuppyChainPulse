@@ -219,6 +219,33 @@ append-only: a settled delivery cannot be deleted, re-opened, or have its result
 reports it as a refusal rather than skipping it quietly, because a supplier nobody can reach is a
 gap in the data, not a fact about the supplier.
 
+### Sender authentication
+
+Everything above can be right and the message still lands in spam if the domain cannot prove it
+sent it. Since February 2024 Gmail and Yahoo require SPF **and** DKIM, a DMARC record, one-click
+unsubscribe (already sent), and a complaint rate under 0.3%.
+
+```bash
+npm run outreach:dns            # the records this configuration needs, and what is published
+npm run outreach:dns -- --check # exit 1 unless SPF, DKIM and DMARC all pass
+```
+
+**The sender refuses to run on a domain that fails this.** Not pedantry: a domain that earns a spam
+reputation keeps it long after the records are fixed, so the cheap failure is refusing to send and
+the expensive one is sending. `EMAIL_SKIP_DNS_CHECK_REASON` overrides it — a reason string, not a
+flag, because the only honest override is one somebody will write down, and it is logged.
+
+DKIM is **verified, not generated**: the key pair is made by the provider when the domain is added,
+so set `EMAIL_DKIM_SELECTOR` to the selector they give you. SPF and DMARC values are printed ready
+to publish. DMARC is recommended at `p=none` to start — `reject` published before the reports
+confirm every legitimate sender is aligned does not harden the domain, it silently destroys mail
+the organisation meant to send.
+
+**"Missing" and "could not check" are different answers.** A blocked resolver reports `unchecked`
+with the reason, never `missing`. The first run of this checker said github.com had no SPF and no
+DMARC, because the host it ran on refuses outbound DNS — had that stood, it would have sent an
+operator to publish records that were already there.
+
 ---
 
 ## 4. Matching and calibration
@@ -323,8 +350,9 @@ proves a bank account belongs to the payee.
 
 ### Jurisdiction boundaries
 
-Six are loaded from official sources: US Census TIGER/Line 2024 (`US-FEDERAL`, `US-OH`,
-`US-OH-FRANKLIN`), ABS ASGS Edition 3 (`AU-NSW`), and Eurostat GISCO 2024 (`IN`, `EU`). A policy
+Nine are loaded from official sources: US Census TIGER/Line 2024 (`US-FEDERAL`, `US-OH`,
+`US-OH-FRANKLIN`, `US-NV`, `US-VA`, `US-WY`), ABS ASGS Edition 3 (`AU-NSW`), and Eurostat GISCO
+2024 (`IN`, `EU`). A policy
 reaches a contractor only through `ST_Intersects` against one of these, so a missing boundary is
 not a cosmetic gap — it means the rules of that place reach nobody.
 
@@ -577,11 +605,19 @@ and the candidate queues exactly as before:
 
 1. the source has `auto_promote` switched on — off by default, per source;
 2. CFR triage put the document `in_scope`;
-3. the trade map matched its citation at **`certain`** confidence, the weakest of its matches;
-4. the register itself stated an enforcement date.
+3. the title names no US state;
+4. the trade map matched its citation at **`certain`** confidence, the weakest of its matches;
+5. the register itself stated an enforcement date.
 
-Condition 4 catches most of what passes the others, and should. An intimation quotes that date to a
+Condition 5 catches most of what passes the others, and should. An intimation quotes that date to a
 supplier, so a guess there becomes a false statement in an email.
+
+Condition 3 exists because the register carries state programme approvals as federal instruments —
+*"Virginia: Approval of State Coal Combustion Residuals Permit Program"*, *"Wyoming Regulatory
+Program"*. Scoped to `US-FEDERAL` they reach every contractor in the country about a rule binding
+one state, which is exactly what happened to a Nevada approval before the gate existed. A title is
+a hint, not a finding, so it only ever *withholds* a document and suggests `--jurisdiction` to the
+reviewer. "West Virginia" does not match "Virginia".
 
 On the live queue this promotes about one rule in fourteen. The run reports a line for every
 candidate either way, because *why was this not promoted* is asked far more often than the
@@ -637,9 +673,10 @@ database refuses the update, so a poll cannot quietly reopen a review.
 
 Stated plainly, because a guide that implies completeness is misleading.
 
-- **No SPF, DKIM or DMARC.** The sender exists (§3) but the DNS records do not, and they depend on
-  which provider is chosen. Until they are published, mail from a real provider will be filed as
-  spam by Gmail and Yahoo whatever else is correct.
+- **The DNS records are not published.** The tooling to generate, verify and enforce them exists
+  (§3) and the sender refuses without them, but publishing SPF, DKIM and DMARC is a change to the
+  organisation's domain and not this system's to make. Until it happens, nothing can be sent
+  through a real provider.
 - **Nothing is scheduled.** Sending is a command somebody runs, not a worker on a timer. That is
   deliberate while the consent and bounce loops are young, but it means an approved intimation waits
   until a person runs it.
@@ -657,10 +694,10 @@ Stated plainly, because a guide that implies completeness is misleading.
   tested and the endpoint needs no registration, but the source stays switched off until an EU
   jurisdiction boundary exists. India and the US states publish nothing machine-readable, so rules
   from them are entered by hand and carry no provenance.
-- **No US state boundaries.** Six are loaded: `US-FEDERAL`, `US-OH`, `US-OH-FRANKLIN`, `AU-NSW`,
-  `IN` and `EU`. State programme approvals arriving through the Federal Register (a Virginia or
-  Wyoming one) still land as `US-FEDERAL` for want of a state boundary to scope them to, so they
-  reach more contractors than the rule binds.
+- **Only four US states have boundaries** — Ohio, Nevada, Virginia and Wyoming, the ones that have
+  appeared in real polled rules. A programme approval for any other state is withheld from
+  automation (§9) but cannot yet be scoped correctly by a reviewer either; it needs its boundary
+  loaded first, which is one entry and a FIPS code.
 - **A released rule does not reach suppliers by itself.** Policy notices go to *contractors* by
   trade overlap. Connecting a rule to the *suppliers who could make what it requires* happens only
   when a person records a requirement and cites the policy by hand.

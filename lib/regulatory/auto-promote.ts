@@ -21,6 +21,7 @@ import type { Pool } from "pg";
 import type { PolicyWriteDeps } from "@/lib/ingestion/policies";
 import { consoleLogger, type Logger } from "@/lib/logger";
 import { getSource, listCandidates, promoteCandidate, type Candidate } from "@/lib/regulatory/candidates";
+import { detectStateScope } from "@/lib/regulatory/scope";
 import { mapCitationsToTrades, TRADE_MAP_VERSION } from "@/lib/regulatory/trade-map";
 
 export interface AutoPromoteItem {
@@ -112,6 +113,19 @@ export async function autoPromotePending(
 
     if (candidate.scope !== "in_scope") {
       record({ outcome: "left_for_review", trades: [], reason: `Triage says ${candidate.scope}.`, policyId: null });
+      continue;
+    }
+
+    const state = detectStateScope(candidate.title);
+    if (state !== null) {
+      // Published federally, binds one state. Scoped to the source default it would reach every
+      // contractor in the country — which is what happened to the Nevada approval before this gate.
+      record({
+        outcome: "left_for_review",
+        trades: [],
+        reason: `Title names ${state.state}, so this likely binds ${state.jurisdictionCode} rather than the whole country. Promote it with --jurisdiction=${state.jurisdictionCode} once you have read it.`,
+        policyId: null,
+      });
       continue;
     }
 

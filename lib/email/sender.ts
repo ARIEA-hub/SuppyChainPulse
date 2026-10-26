@@ -23,6 +23,7 @@
  * check in this file. Two senders racing produce one delivery and one unique violation.
  */
 import type { Pool, PoolClient } from "pg";
+import { checkDns, describeShortfall, type DnsReport } from "@/lib/email/dns";
 import { EmailSendError, type EmailConfig, type EmailProvider } from "@/lib/email/providers";
 import { renderIntimation, renderQueuedMatch, type OutboundEmail } from "@/lib/email/message";
 import { consoleLogger, type Logger } from "@/lib/logger";
@@ -84,6 +85,41 @@ export interface SendOptions {
 }
 
 const DEFAULT_LIMIT = 50;
+
+export class UnauthenticatedDomainError extends Error {
+  constructor(readonly report: DnsReport) {
+    super(
+      `${report.domain} cannot prove it sent this mail:\n  ` +
+        describeShortfall(report).join("\n  ") +
+        "\n\nGmail and Yahoo file unauthenticated bulk mail as spam, and a domain that earns that " +
+        "reputation keeps it long after the records are fixed. Run `npm run outreach:dns` for the " +
+        "records to publish, or set EMAIL_SKIP_DNS_CHECK_REASON to proceed anyway.",
+    );
+    this.name = "UnauthenticatedDomainError";
+  }
+}
+
+/**
+ * Refuse to send from a domain that cannot authenticate itself.
+ *
+ * Checked once per run rather than per message, and skipped entirely for a provider that delivers
+ * nothing. The override is a reason string rather than a boolean: a deployment that genuinely has
+ * to send before DNS propagates can say so, and the reason is logged.
+ */
+export async function assertDomainAuthenticated(config: EmailConfig, provider: EmailProvider, logger: Logger): Promise<void> {
+  if (!provider.delivers) return;
+  if (config.EMAIL_SKIP_DNS_CHECK_REASON !== undefined) {
+    logger.warn("Sender authentication check skipped", { reason: config.EMAIL_SKIP_DNS_CHECK_REASON });
+    return;
+  }
+  const report = await checkDns({
+    provider: config.EMAIL_PROVIDER,
+    fromAddress: config.EMAIL_FROM_ADDRESS,
+    dkimSelector: config.EMAIL_DKIM_SELECTOR ?? null,
+    dmarcReportTo: config.DMARC_REPORT_EMAIL ?? null,
+  });
+  if (!report.authenticated) throw new UnauthenticatedDomainError(report);
+}
 
 const describe = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -298,6 +334,9 @@ export async function sendPending(
   const logger = options.logger ?? consoleLogger;
   const limit = options.limit ?? DEFAULT_LIMIT;
   const channels = options.channels ?? (["match_outreach", "requirement_intimation"] as const);
+
+  // Before anything is claimed: a run that would be filed as spam should not start.
+  if (options.dryRun !== true) await assertDomainAuthenticated(config, provider, logger);
 
   const items: Sendable[] = [
     ...(channels.includes("match_outreach") ? await loadSendableMatches(pool, limit) : []),
