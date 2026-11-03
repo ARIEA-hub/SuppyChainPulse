@@ -30,7 +30,8 @@
     "dev:credentials": "tsx --env-file-if-exists=.env scripts/dev-credentials.ts",
     "outreach:send": "tsx --env-file-if-exists=.env scripts/send-outreach.ts",
     "regulatory": "tsx --env-file-if-exists=.env scripts/regulatory.ts",
-    "outreach:dns": "tsx --env-file-if-exists=.env scripts/outreach-dns.ts"
+    "outreach:dns": "tsx --env-file-if-exists=.env scripts/outreach-dns.ts",
+    "boundaries:verify": "tsx --env-file-if-exists=.env scripts/verify-boundaries.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.127.0",

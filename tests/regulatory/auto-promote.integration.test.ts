@@ -122,6 +122,58 @@ describe.skipIf(!hasTestDb)("automatic promotion", () => {
       expect(result.items[0].reason).toMatch(/--jurisdiction=US-NV/);
     });
 
+    it("waits for a state that has never had a boundary or a mention anywhere", async () => {
+      // The live hole. The guard once knew only the four states that had boundaries, so this title
+      // answered "no state", passed, and auto-promoted at US-FEDERAL to every contractor in the
+      // country. Naming a place needs a name, not geometry.
+      await ingestDocuments(pool, SOURCE, [
+        document({ documentNumber: "mt", title: "Montana: Standards for Underground Storage Tank Programs" }),
+      ]);
+
+      const result = await run();
+
+      expect(result).toMatchObject({ promoted: 0, leftForReview: 1 });
+      expect(result.items[0].reason).toMatch(/--jurisdiction=US-MT/);
+      expect(await listAutoPromoted(pool)).toHaveLength(0);
+    });
+
+    it("sends West Virginia to West Virginia, not to Virginia", async () => {
+      await ingestDocuments(pool, SOURCE, [
+        document({ documentNumber: "wv", title: "West Virginia: Standards for Underground Storage Tank Programs" }),
+      ]);
+
+      const result = await run();
+
+      expect(result.promoted).toBe(0);
+      expect(result.items[0].reason).toMatch(/--jurisdiction=US-WV/);
+      expect(result.items[0].reason).not.toMatch(/US-VA\b/);
+    });
+
+    it("waits when a title names two states, without offering either as the scope", async () => {
+      await ingestDocuments(pool, SOURCE, [
+        document({ documentNumber: "two", title: "Interstate Compact Between Nevada and Utah on Storage Tanks" }),
+      ]);
+
+      const result = await run();
+
+      expect(result).toMatchObject({ promoted: 0, leftForReview: 1 });
+      expect(result.items[0].reason).toMatch(/Nevada/);
+      expect(result.items[0].reason).toMatch(/Utah/);
+      // Scoping it to whichever was found first would under-reach the other state.
+      expect(result.items[0].reason).not.toMatch(/--jurisdiction=US-(NV|UT)\b/);
+    });
+
+    it("waits when a state is named in the middle of the title or by postal code", async () => {
+      await ingestDocuments(pool, SOURCE, [
+        document({ documentNumber: "mid", title: "Air Plan Approval; New Mexico; Underground Storage Tanks" }),
+        document({ documentNumber: "zip", title: "Storage Tank Program Notice, Cheyenne, WY;" }),
+      ]);
+
+      const result = await run();
+
+      expect(result).toMatchObject({ promoted: 0, leftForReview: 2 });
+    });
+
     it("never sees a document triage put out of scope", async () => {
       await ingestDocuments(pool, SOURCE, [document({ citations: [{ title: "50", part: "679", chapter: null }] })]);
 

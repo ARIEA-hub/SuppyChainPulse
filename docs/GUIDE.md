@@ -350,11 +350,26 @@ proves a bank account belongs to the payee.
 
 ### Jurisdiction boundaries
 
-Nine are loaded from official sources: US Census TIGER/Line 2024 (`US-FEDERAL`, `US-OH`,
-`US-OH-FRANKLIN`, `US-NV`, `US-VA`, `US-WY`), ABS ASGS Edition 3 (`AU-NSW`), and Eurostat GISCO
-2024 (`IN`, `EU`). A policy
-reaches a contractor only through `ST_Intersects` against one of these, so a missing boundary is
-not a cosmetic gap — it means the rules of that place reach nobody.
+Sixty-one are loaded from official sources: US Census TIGER/Line 2024 — the national boundary
+(`US-FEDERAL`), Franklin County, Ohio, and **all fifty states, the District of Columbia and
+the five territories** (`US-AL` … `US-WY`, `US-DC`, `US-PR`, `US-GU`, `US-AS`, `US-MP`, `US-VI`) —
+plus ABS ASGS Edition 3 (`AU-NSW`) and Eurostat GISCO 2024 (`IN`, `EU`). A policy reaches a
+contractor only through `ST_Intersects` against one of these, so a missing boundary is not a
+cosmetic gap — it means the rules of that place reach nobody.
+
+The US state targets are **generated from one table** (`lib/geo/us-states.ts`, keyed by FIPS code)
+rather than written out, because the list is a fact about the country and not a decision. The same
+table supplies the names the state guard (§9) matches, and a test asserts every state it can name
+has a boundary target, so the two cannot drift apart again.
+
+`npm run boundaries:verify` checks every loaded area against a figure that does not come from the
+loader — for US states, the Census Bureau's own `ALAND + AWATER`, computed on its own projection.
+The latest run: **all fifty-six US areas agree with Census to within 0.01%**, `AU-NSW` to 0.02% and
+`EU` to 0.18%. Three results are not like that and are worth knowing: `IN` is 2.97 million km²
+against the 3.29 million India claims (a depiction difference, not a missing mainland — see below);
+Florida's TIGER area is 184,934 km² against 170,312 in an unrelated published list, because TIGER's
+legal boundary includes offshore state waters (its *land* area matches the published figure, so
+nothing is missing from the polygon); and Hawaii is 0.35% above the same list for the same reason.
 
 **A boundary can be valid and wrong.** `ST_BuildArea` does not node its input. GISCO's India record
 has rings that cross at the disputed boundaries, so it polygonised into the fragments that happened
@@ -605,7 +620,7 @@ and the candidate queues exactly as before:
 
 1. the source has `auto_promote` switched on — off by default, per source;
 2. CFR triage put the document `in_scope`;
-3. the title names no US state;
+3. the title names no US state, district or territory;
 4. the trade map matched its citation at **`certain`** confidence, the weakest of its matches;
 5. the register itself stated an enforcement date.
 
@@ -617,7 +632,30 @@ Condition 3 exists because the register carries state programme approvals as fed
 Program"*. Scoped to `US-FEDERAL` they reach every contractor in the country about a rule binding
 one state, which is exactly what happened to a Nevada approval before the gate existed. A title is
 a hint, not a finding, so it only ever *withholds* a document and suggests `--jurisdiction` to the
-reviewer. "West Virginia" does not match "Virginia".
+reviewer.
+
+**This gate had a hole, and this guide wrongly said it did not.** The first version recognised only
+the four states that had boundaries loaded, so a title naming Montana answered "no state", passed,
+and could auto-promote at `US-FEDERAL` to every contractor in the country. The guide claimed any
+other state "is withheld from automation"; it was not. The cause was one list doing two jobs:
+*does the title name a place* needs only names, while *can a reviewer scope the rule to it* needs
+geometry, and tying the first to the second made the guard exactly as weak as the boundary set.
+
+They are separate now. The name list is complete — fifty states, DC and the five territories —
+and matching works like this, each rule earned by a case that fails without it:
+
+- **anywhere in the title**, not only the start: *"Air Plan Approval; Montana; Regional Haze"*;
+- **longest name first, consuming what it matches**, which is what stops *West Virginia* also
+  matching *Virginia* and *Washington, DC* also matching *Washington*;
+- **case-insensitive**, because titles arrive in both Title Case and ALL CAPS;
+- **a letter on either side is not a boundary**: *Virginia's* matches, *Washingtonian* does not;
+- **postal codes only in the `, TX` form** (comma before, terminator after, upper case), since
+  two-letter codes are otherwise ordinary words — *or*, *in*, *me*, *hi*, *ok*, *as*;
+- **several states are all reported**, in order, because a rule naming two binds neither alone.
+
+A title naming more than one state is withheld and the reviewer is told no single jurisdiction fits,
+rather than being offered whichever was found first. Any match at all withholds; a false one costs
+a reviewer a glance and a missed one costs a rule reaching the wrong country.
 
 On the live queue this promotes about one rule in fourteen. The run reports a line for every
 candidate either way, because *why was this not promoted* is asked far more often than the
@@ -690,14 +728,17 @@ Stated plainly, because a guide that implies completeness is misleading.
 - **Hazard zones and lane geometry are empty.** Lanes therefore report as `unassessed` — which the
   system is careful to distinguish from safe.
 - **Nothing is ever `verified`** against an issuing register.
-- **One source actually polling.** The US Federal Register. The EUR-Lex client is built and
-  tested and the endpoint needs no registration, but the source stays switched off until an EU
-  jurisdiction boundary exists. India and the US states publish nothing machine-readable, so rules
-  from them are entered by hand and carry no provenance.
-- **Only four US states have boundaries** — Ohio, Nevada, Virginia and Wyoming, the ones that have
-  appeared in real polled rules. A programme approval for any other state is withheld from
-  automation (§9) but cannot yet be scoped correctly by a reviewer either; it needs its boundary
-  loaded first, which is one entry and a FIPS code.
+- **Two sources poll, one of them unattended.** The US Federal Register (with automatic promotion)
+  and EUR-Lex, whose acts always queue for a person. India and the US states publish nothing
+  machine-readable, so rules from them are entered by hand and carry no provenance.
+- **A state guard that reads titles can be wrong in both directions.** It withholds on any state
+  named, so a rule that mentions a state without binding it (a national rule citing *"Washington"*
+  as an example) is held for a person — safe, but a glance each time. It cannot see a state rule
+  whose title does not name the state ("Regulatory Program" with the state only in the body). The
+  boundaries exist for every state, so a reviewer can scope whatever the guard withholds.
+- **State boundaries need `boundaries:load` run.** A database that has only had migrations holds
+  coarse fixtures for a handful of places. The guard does not depend on this — it matches names —
+  but a reviewer's `--jurisdiction=US-MT` is refused until the real boundary is loaded.
 - **A released rule does not reach suppliers by itself.** Policy notices go to *contractors* by
   trade overlap. Connecting a rule to the *suppliers who could make what it requires* happens only
   when a person records a requirement and cites the policy by hand.

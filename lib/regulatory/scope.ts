@@ -141,35 +141,137 @@ export function classifyScope(
 }
 
 /**
- * US states this deployment has a boundary for, by the name a Federal Register title uses.
+ * Which US states, districts and territories a title names.
  *
- * Only states with loaded geometry appear. A state named here but without a boundary would be
- * worse than one missing: `upsertPolicy` would refuse the promotion at the last step, after the
- * document had already been judged promotable.
+ * This answers one question only — *does the title name a place?* — and needs no geometry. Whether a
+ * reviewer can then scope the rule to it is a separate question that needs a boundary, and keeping
+ * the two apart is the point. The first version of this guard held only the four states that had
+ * boundaries loaded, so a title naming Montana answered "no" because the *second* answer was "no",
+ * and a rule binding Montana could auto-promote at `US-FEDERAL` and reach every contractor in the
+ * country. The name list is now complete; `lib/geo/us-states.ts` also generates a boundary target
+ * for every row, and a test asserts none is missing.
+ *
+ * **A match always withholds.** The Federal Register publishes state programme approvals as federal
+ * instruments — "Virginia: Approval of State Coal Combustion Residuals Permit Program", "Wyoming
+ * Regulatory Program" — so a state in the title is strong evidence the rule binds that state. Reading
+ * a title is a hint, never a finding, and it is therefore only ever used to *keep a document away
+ * from automation* and to suggest a scope to a person. A false match costs a reviewer a glance; a
+ * missed one costs a rule reaching the wrong country.
+ *
+ * Matching rules, each earned by a case that goes wrong without it:
+ *   - **Anywhere in the title**, not only at the start: "Air Plan Approval; Montana; Regional Haze".
+ *   - **Longest name first, consuming what it matches.** That is what stops "West Virginia" also
+ *     matching "Virginia", and "New Mexico" or "Washington, DC" matching a shorter name inside them.
+ *   - **Case-insensitive for names**, because titles arrive in both Title Case and ALL CAPS.
+ *   - **A letter on either side is not a boundary**, so "Washingtonian" and "Marylandia" are not
+ *     matches, while "Virginia's" is.
+ *   - **Postal codes only in the `, TX` form** — comma before, terminator after, upper case — since
+ *     two-letter codes are otherwise ordinary words ("or", "in", "me", "hi", "ok", "as").
+ *   - **Several states are all returned**, in order of appearance, because a rule naming two states
+ *     binds neither alone.
  */
-const STATE_JURISDICTIONS: Readonly<Record<string, string>> = {
-  nevada: "US-NV",
-  ohio: "US-OH",
-  virginia: "US-VA",
-  wyoming: "US-WY",
-};
+import { jurisdictionCodeFor, US_STATES, type UsState } from "@/lib/geo/us-states";
+
+export interface NamedState {
+  /** Canonical name, e.g. `West Virginia`. */
+  name: string;
+  usps: string;
+  fips: string;
+  /** The jurisdiction a reviewer would scope the rule to: `US-WV`. */
+  jurisdictionCode: string;
+  /** The text in the title that matched, as written. */
+  matched: string;
+}
+
+interface NamePattern {
+  state: UsState;
+  text: string;
+  pattern: RegExp;
+}
+
+const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * The state a rule binds, when its title says so.
+ * Every name and alias with its own matcher, longest first so a longer name consumes its text
+ * before a shorter one inside it gets a chance. Built once; the table does not change at runtime.
+ */
+const NAME_PATTERNS: readonly NamePattern[] = US_STATES.flatMap((state) =>
+  [state.name, ...(state.aliases ?? [])].map((text) => ({
+    state,
+    text,
+    // A letter either side is not a boundary; punctuation and the apostrophe in "Virginia's" are.
+    pattern: new RegExp(`(?<![A-Za-z])${escapeRegExp(text)}(?![A-Za-z])`, "gi"),
+  })),
+).sort((a, b) => b.text.length - a.text.length);
+
+const USPS_BY_CODE = new Map(US_STATES.map((state) => [state.usps, state] as const));
+
+/** `, TX` followed by a terminator. Case-sensitive on purpose: see the module comment. */
+const POSTAL_FORM = /,\s*([A-Z]{2})(?=\s*(?:[;,)]|$))/g;
+
+/**
+ * Every state, district or territory the title names, in order of first appearance.
  *
- * The Federal Register carries state programme approvals as federal instruments — "Virginia:
- * Approval of State Coal Combustion Residuals Permit Program", "Wyoming Regulatory Program" — and
- * they bind one state while being published federally. Scoped to `US-FEDERAL` they would reach
- * every contractor in the country about a rule that does not touch them, which is what happened to
- * the Nevada underground-storage-tank approval before this existed.
+ * An empty array means the title names none — which says nothing about whether the rule is national,
+ * only that this guard has no objection.
+ */
+export function findNamedStates(title: string): NamedState[] {
+  // Matched spans are blanked out of this working copy as they are consumed.
+  let work = title;
+  const hits: Array<{ index: number; state: UsState; matched: string }> = [];
+
+  const blank = (index: number, length: number): void => {
+    work = work.slice(0, index) + " ".repeat(length) + work.slice(index + length);
+  };
+
+  for (const { state, pattern } of NAME_PATTERNS) {
+    pattern.lastIndex = 0;
+    // Collect first, then blank: blanking while iterating would shift indices under the matcher.
+    const found: Array<{ index: number; text: string }> = [];
+    for (const match of work.matchAll(pattern)) found.push({ index: match.index ?? 0, text: match[0] });
+    for (const { index, text } of found) {
+      hits.push({ index, state, matched: text });
+      blank(index, text.length);
+    }
+  }
+
+  for (const match of work.matchAll(POSTAL_FORM)) {
+    const state = USPS_BY_CODE.get(match[1]);
+    if (state === undefined) continue;
+    // Point at the letters, not the comma, so ordering follows where the place is named.
+    const index = (match.index ?? 0) + match[0].length - match[1].length;
+    hits.push({ index, state, matched: match[1] });
+  }
+
+  const seen = new Set<string>();
+  return hits
+    .sort((a, b) => a.index - b.index)
+    .filter((hit) => !seen.has(hit.state.usps) && seen.add(hit.state.usps))
+    .map((hit) => ({
+      name: hit.state.name,
+      usps: hit.state.usps,
+      fips: hit.state.fips,
+      jurisdictionCode: jurisdictionCodeFor(hit.state),
+      matched: hit.matched,
+    }));
+}
+
+/**
+ * Compatibility entry point for `auto-promote.ts`, which reads `{ state, jurisdictionCode }`.
  *
- * This reads a title, so it is a hint and not a finding: it is used to *withhold* a document from
- * automation and to suggest a scope to a reviewer, never to set one unattended. "West Virginia"
- * must not match "Virginia", hence the word boundary at the start.
+ * It returns non-null whenever **any** state is named — that is the safety property, and it is what
+ * the caller keys on to withhold. For a title naming one state it is exactly the old shape. For a
+ * title naming several the two fields are deliberately placeholders that read sensibly inside the
+ * caller's sentence and cannot be mistaken for a real `--jurisdiction` value: a rule binding Nevada
+ * and Utah should not be scoped to Nevada because that was the first one found. Callers wanting the
+ * actual list use `findNamedStates`.
  */
 export function detectStateScope(title: string): { state: string; jurisdictionCode: string } | null {
-  const leading = /^([A-Z][a-z]+)\b\s*[:,]|^([A-Z][a-z]+)\s+Regulatory Program\b/.exec(title.trim());
-  const candidate = (leading?.[1] ?? leading?.[2] ?? "").toLowerCase();
-  const jurisdictionCode = STATE_JURISDICTIONS[candidate];
-  return jurisdictionCode === undefined ? null : { state: candidate, jurisdictionCode };
+  const states = findNamedStates(title);
+  if (states.length === 0) return null;
+  if (states.length === 1) return { state: states[0].name, jurisdictionCode: states[0].jurisdictionCode };
+  return {
+    state: `${states.length} states (${states.map((s) => s.name).join(", ")})`,
+    jurisdictionCode: "<one policy per state; no single jurisdiction fits>",
+  };
 }

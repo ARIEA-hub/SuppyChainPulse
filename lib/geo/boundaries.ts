@@ -26,6 +26,7 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { readZippedShapefile, ringsToWkt, type Shapefile } from "@/lib/geo/shapefile";
+import { jurisdictionCodeFor, US_STATES } from "@/lib/geo/us-states";
 
 export interface BoundarySource {
   /** Stable key, also the cached file name. */
@@ -96,6 +97,34 @@ const GISCO_COUNTRIES: BoundarySource = {
   srid: 4326,
   datumPattern: /WGS_1984|WGS 84/,
 };
+
+/**
+ * Codes that already have a hand-written entry in `BOUNDARY_TARGETS`. The generator skips them so
+ * the table holds each jurisdiction once; a test asserts the codes are unique.
+ */
+const HAND_WRITTEN_US_CODES: ReadonlySet<string> = new Set(["US-OH", "US-NV", "US-VA", "US-WY"]);
+
+/**
+ * One state-level target per row of the US state table that does not already have one, selected from
+ * the cached TIGER states archive by FIPS code.
+ *
+ * Generated rather than written out because the list is a fact about the country, not a decision:
+ * every state the system can *name* (`findNamedStates`) is one it must also be able to *scope*, and
+ * a hand-kept subset is exactly how a rule naming Montana once slipped past a guard that knew only
+ * four states. Same archive, same `select` shape and same `expectedRecords` check as the entries
+ * written by hand, so a changed FIPS code fails the load instead of loading the wrong place.
+ */
+function generatedUsStateTargets(): BoundaryTarget[] {
+  return US_STATES.filter((state) => !HAND_WRITTEN_US_CODES.has(jurisdictionCodeFor(state))).map((state) => ({
+    jurisdictionCode: jurisdictionCodeFor(state),
+    name: state.name,
+    adminLevel: 1,
+    countryCode: "USA",
+    source: TIGER_STATES,
+    select: (row) => row.STATEFP === state.fips,
+    expectedRecords: 1,
+  }));
+}
 
 /**
  * The jurisdictions this deployment operates in. Add a row per corridor; the source files are
@@ -192,6 +221,8 @@ export const BOUNDARY_TARGETS: readonly BoundaryTarget[] = [
     select: (row) => row.EU_STAT === "T",
     expectedRecords: 27,
   },
+  // Every remaining US state, district and territory, generated from the FIPS table.
+  ...generatedUsStateTargets(),
 ];
 
 export interface LoadedArchive {
