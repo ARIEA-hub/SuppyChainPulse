@@ -11,6 +11,7 @@
  */
 import type { Pool } from "pg";
 import { screeningPosture, type ScreeningPosture } from "@/lib/compliance/sanctions-gate";
+import { loadHealthConfig, runHealthChecks, type HealthConfig, type HealthFinding } from "@/lib/operations/health";
 import { calibrationDrift, type CalibrationRecord } from "@/lib/pipeline/calibrations";
 import type { PipelineConfig } from "@/lib/pipeline/config";
 
@@ -50,10 +51,27 @@ export interface OperationsSnapshot {
   hazards: HazardState;
   outreach: OutreachReadiness;
   calibration: { status: "unvalidated" | "aligned" | "drifted"; active: CalibrationRecord | null; configuredThreshold: number };
+  /**
+   * Silent failures: things that stopped without saying so (a source no longer polled, an email
+   * claimed and never settled, a complaint rate nearing the line). One finding per registered check,
+   * with severity already decided — see `lib/operations/health.ts`.
+   */
+  health: HealthFinding[];
 }
 
-export async function loadOperationsSnapshot(pool: Pool, config: PipelineConfig): Promise<OperationsSnapshot> {
-  const [matchRows, hazardRows, outreachRows, screening, drift] = await Promise.all([
+export interface SnapshotOptions {
+  /** Defaults to the environment. Injectable so a test can decide what "three days" means. */
+  healthConfig?: HealthConfig;
+  now?: Date;
+}
+
+export async function loadOperationsSnapshot(
+  pool: Pool,
+  config: PipelineConfig,
+  options: SnapshotOptions = {},
+): Promise<OperationsSnapshot> {
+  const now = options.now ?? new Date();
+  const [matchRows, hazardRows, outreachRows, screening, drift, health] = await Promise.all([
     pool.query<Record<string, string>>(
       `SELECT count(*)::text AS total,
               count(*) FILTER (WHERE match_status = 'detected')::text AS detected,
@@ -87,6 +105,9 @@ export async function loadOperationsSnapshot(pool: Pool, config: PipelineConfig)
     ),
     screeningPosture(pool),
     calibrationDrift(pool, config),
+    // Never throws because of a check: one that cannot run comes back as `could_not_check`. An
+    // invalid HEALTH_* setting does throw, loudly, like every other configuration loader here.
+    runHealthChecks(pool, options.healthConfig ?? loadHealthConfig(), now),
   ]);
 
   const m = matchRows.rows[0];
@@ -94,7 +115,7 @@ export async function loadOperationsSnapshot(pool: Pool, config: PipelineConfig)
   const o = outreachRows.rows[0];
 
   return {
-    takenAt: new Date(),
+    takenAt: now,
     activeSpace: config.embeddingSpace,
     matches: {
       total: Number(m.total),
@@ -126,5 +147,6 @@ export async function loadOperationsSnapshot(pool: Pool, config: PipelineConfig)
       active: drift.active,
       configuredThreshold: config.matchThreshold,
     },
+    health,
   };
 }

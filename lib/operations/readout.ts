@@ -15,6 +15,7 @@
  *
  * This is a pure function of the snapshot, so every rule here is tested without a database.
  */
+import { describeFinding, HEALTH_CHECKS, type HealthCheck, type HealthFinding } from "@/lib/operations/health";
 import type { OperationsSnapshot } from "@/lib/operations/snapshot";
 
 export type ReadoutMode = "plain" | "business" | "technical";
@@ -64,8 +65,11 @@ function pct(part: number, whole: number): string {
  * Build all three readouts from one snapshot. Returning them together makes the shared-severity
  * rule structural: each item is computed once, then worded three times.
  */
-export function buildReadouts(snapshot: OperationsSnapshot): Record<ReadoutMode, Readout> {
-  const items = buildItems(snapshot);
+export function buildReadouts(
+  snapshot: OperationsSnapshot,
+  healthRegistry: readonly HealthCheck[] = HEALTH_CHECKS,
+): Record<ReadoutMode, Readout> {
+  const items = buildItems(snapshot, healthRegistry);
   const blocked = items.filter((item) => item.plain.severity === "blocked").length;
   const attention = items.filter((item) => item.plain.severity === "attention").length;
 
@@ -124,7 +128,7 @@ interface TriItem {
   technical: Omit<ReadoutItem, "id">;
 }
 
-function buildItems(snapshot: OperationsSnapshot): TriItem[] {
+function buildItems(snapshot: OperationsSnapshot, healthRegistry: readonly HealthCheck[]): TriItem[] {
   return [
     screeningItem(snapshot),
     senderItem(snapshot),
@@ -132,7 +136,27 @@ function buildItems(snapshot: OperationsSnapshot): TriItem[] {
     calibrationItem(snapshot),
     spaceItem(snapshot),
     hazardItem(snapshot),
+    // One item per registered health check. Adding a check to the registry adds an item here
+    // without this list changing.
+    ...snapshot.health.map((finding) => healthItem(finding, healthRegistry)),
   ];
+}
+
+/**
+ * A silent-failure finding, worded three ways.
+ *
+ * `severity` is copied from the finding, where `severityFor` decided it once. It is deliberately
+ * not recomputed from the wording or the facts here, so the three modes have nowhere to disagree.
+ */
+function healthItem(finding: HealthFinding, healthRegistry: readonly HealthCheck[]): TriItem {
+  const wording = describeFinding(finding, healthRegistry);
+  const severity: Severity = finding.severity;
+  return {
+    id: finding.id,
+    plain: { severity, ...wording.plain },
+    business: { severity, ...wording.business },
+    technical: { severity, ...wording.technical },
+  };
 }
 
 function screeningItem(snapshot: OperationsSnapshot): TriItem {

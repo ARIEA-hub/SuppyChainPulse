@@ -54,7 +54,7 @@ Everything is read at run time; the container image holds no secrets. Copy `.env
 
 | Route | What it is |
 | --- | --- |
-| `/operations?view=plain\|business\|technical` | pipeline state in three vocabularies |
+| `/operations?view=plain\|business\|technical` | pipeline state in three vocabularies, silent failures included |
 | `/counterparties` | the register: who we trade with, how well identified |
 | `/counterparties/new` | entry form with live identifier checks and map pin |
 | `/requirements` | what we need, with how many suppliers could supply each |
@@ -245,6 +245,70 @@ the organisation meant to send.
 with the reason, never `missing`. The first run of this checker said github.com had no SPF and no
 DMARC, because the host it ran on refuses outbound DNS — had that stood, it would have sent an
 operator to publish records that were already there.
+
+### Silent failures
+
+The operations page already reports the *loud* things: a gate that blocks outreach says so, in
+words, in all three views. What it could not report is something that stopped **without saying
+so** — and scheduling makes that the likeliest kind of failure, because it removes the person who
+used to notice by typing the command. A poll that dies at 03:00 every night leaves exactly the
+evidence of a poll that never existed.
+
+```bash
+npm run ops:health                       # human-readable
+npm run --silent ops:health -- --json    # for a monitor; --silent drops npm's own banner
+```
+
+Three checks, deliberately narrow — not a metrics system:
+
+| Check | Looks for | Needs attention | Blocked |
+| --- | --- | --- | --- |
+| `source-freshness` | a pollable regulatory source with no *successful* poll | more than `HEALTH_SOURCE_STALE_DAYS` (3) | — |
+| `stuck-deliveries` | an email claimed and never settled | any `sending` older than `HEALTH_STUCK_DELIVERY_MINUTES` (15) | — |
+| `complaint-rate` | spam complaints and hard bounces among mail actually sent | complaints ≥ 0.10%, or bounces ≥ 2% | complaints ≥ 0.30%, or bounces ≥ 5% |
+
+They appear on the operations page in all three vocabularies, and `ops:health` exits with a code a
+monitor can act on, in the Nagios convention: **0** fine, **1** needs a person, **2** blocked (stop
+sending), **3** could not check.
+
+Three rules the code is arranged around:
+
+- **Severity is computed once.** A check returns a *status*; `severityFor` is the only function that
+  turns one into a severity, and `runHealthChecks` its only caller. The readout copies that value
+  into the plain, business and technical wordings, so the plain view cannot be more reassuring than
+  the technical one — not by discipline, but because there is nowhere to write a different answer.
+- **A failed check is not an absent problem.** A check that throws, or cannot reach what it reads,
+  reports `could_not_check` with severity `attention`. It never reports `ok` and never leaves the
+  list: an unreachable database exits **3**, not 0. An invalid `HEALTH_*` setting also exits 3.
+  Likewise a check whose own *wording* throws is shown with the failure in its text rather than
+  dropped.
+- **No data is not zero.** With nothing sent in the window there is no complaint rate, and it is
+  reported as `no_data` — worded as "nothing to measure", carrying no percentage in any view.
+
+**The complaint thresholds are Gmail's, verified on 2026-11-03** against Google's sender
+guidelines: keep the spam rate under **0.10%**, and never reach **0.30%**. They are constants, not
+settings, because another party's limits should not be loosenable by whoever is reading the page.
+Two things Google does *not* say, and the check is honest about both: it gives **no bounce
+threshold** (the 2% / 5% defaults are this system's own, labelled as such, and configurable), and it
+does not specify the denominator. The rate here is the complaints and hard bounces among the
+recipients of mail **sent in the window**, divided by messages sent — so a suppression from an
+unrelated source, such as a manual entry, cannot inflate the rate of mail we actually sent. On a
+small volume one complaint is a large percentage; the wording says how noisy that makes it, and a
+headline never claims "hardly anyone" from a handful of emails.
+
+**Staleness is judged from the last success, never the last attempt.** A job that fails every night
+attempts every night; a check reading attempts would call it healthy. `job_heartbeats` records, per
+job, the last attempt, the last success, the last error and the current failure streak
+(`lib/jobs/heartbeat.ts`). A manual `npm run regulatory -- --poll` counts too: the later of that and
+the heartbeat is what the freshness check reads.
+
+**Adding a check is adding one entry** to `HEALTH_CHECKS` in `lib/operations/health.ts` — an `id`, a
+`label`, an `evaluate` that reads whatever it reads, and a `describe` that words the result three
+ways. The snapshot, the readouts, `ops:health` and the shared-severity tests all iterate that list.
+A backup-age check is the one already anticipated; it is deliberately not built.
+
+Settings, all optional: `HEALTH_SOURCE_STALE_DAYS`, `HEALTH_STUCK_DELIVERY_MINUTES`,
+`HEALTH_COMPLAINT_WINDOW_DAYS`, `HEALTH_BOUNCE_ATTENTION_PERCENT`, `HEALTH_BOUNCE_LIMIT_PERCENT`.
 
 ---
 
