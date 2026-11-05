@@ -139,5 +139,29 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Runs the scheduled jobs: the daily regulatory poll and promotion, and the daily send dry-run
+  # report. It sends nothing. Real sending stays a command with a person's name on it.
+  #
+  # Needs OPENAI_API_KEY (from .env) for promotion, but starts without one: a worker that exited
+  # would stop the polls too and leave only a restart loop as evidence. Instead promotion fails
+  # loudly each day, and `npm run ops:health` reports it.
+  worker-scheduler:
+    profiles: ["app"]
+    build:
+      context: .
+      target: worker
+    image: supplychainpulse/app:1.0.0
+    command: ["npx", "tsx", "workers/scheduler.worker.ts"]
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/supplychainpulse
+      REDIS_URL: redis://redis:6379/1
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:

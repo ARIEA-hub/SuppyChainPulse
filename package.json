@@ -32,7 +32,9 @@
     "regulatory": "tsx --env-file-if-exists=.env scripts/regulatory.ts",
     "outreach:dns": "tsx --env-file-if-exists=.env scripts/outreach-dns.ts",
     "boundaries:verify": "tsx --env-file-if-exists=.env scripts/verify-boundaries.ts",
-    "ops:health": "tsx --env-file-if-exists=.env scripts/ops-health.ts"
+    "ops:health": "tsx --env-file-if-exists=.env scripts/ops-health.ts",
+    "worker:scheduler": "tsx --env-file-if-exists=.env workers/scheduler.worker.ts",
+    "jobs": "tsx --env-file-if-exists=.env scripts/jobs.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.127.0",

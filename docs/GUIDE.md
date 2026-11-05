@@ -310,6 +310,61 @@ A backup-age check is the one already anticipated; it is deliberately not built.
 Settings, all optional: `HEALTH_SOURCE_STALE_DAYS`, `HEALTH_STUCK_DELIVERY_MINUTES`,
 `HEALTH_COMPLAINT_WINDOW_DAYS`, `HEALTH_BOUNCE_ATTENTION_PERCENT`, `HEALTH_BOUNCE_LIMIT_PERCENT`.
 
+### Scheduled jobs
+
+```bash
+npm run worker:scheduler                  # the worker (compose: the worker-scheduler service)
+npm run jobs -- --status                  # what is registered, and when each job last succeeded
+npm run jobs -- --run=regulatory-daily    # run it once now, exactly as the scheduler would
+npm run jobs -- --run=send-dry-run        # the report, now; sends nothing
+```
+
+Two jobs, daily at 11:00 and 11:30 UTC (`SCHEDULER_REGULATORY_CRON`, `SCHEDULER_SEND_REPORT_CRON`,
+`SCHEDULER_TIMEZONE`), on BullMQ job schedulers in the app's Redis database:
+
+- **`regulatory-daily`** polls every enabled, pollable register (the Federal Register, EUR-Lex), then
+  promotes what qualifies from sources with auto-promotion on. It is one job, not three, because the
+  order is the requirement: promotion should see what the polls just brought in, and a single job
+  gives that without relying on staggered clock times. Each step still has its own heartbeat
+  (`poll:US_FEDERAL_REGISTER`, `poll:EU_EURLEX`, `auto-promote`), so a healthy poll of one register
+  cannot mask a dead poll of another.
+- **`send-dry-run`** writes what is waiting to the log, then runs every compliance gate over it and
+  rolls back. It cannot send, for two independent reasons: `dryRun: true` is a literal in the job,
+  and the provider it is handed refuses to deliver. **Real sending is not scheduled and no setting
+  schedules it**; a test asserts the schedule holds nothing else, so putting a send on a timer would
+  be a visible change to that list.
+
+**Failures are never swallowed.** A failing step does not stop the others — a register being down
+should not stop the other being polled, or the queue being promoted — but it is written to
+`job_heartbeats`, logged at error level, and then fails the job, which engages the queue's retry
+(three attempts, ten-minute exponential backoff) and its own failed-job record. A step that cannot
+even record its attempt means the database is unreachable and the job throws.
+
+Auto-promotion needed particular care, because `autoPromotePending` is built to *keep going*: when
+promoting one candidate throws — the embedding provider is down — it records "left for review" with
+the error as the reason and moves on. Right for a person reading the list; wrong for a timer, where a
+missing embedding key would turn every qualifying rule into a quiet "left for review" for as long as
+nobody looked. So the embedding provider is built **before** anything is considered, and a missing
+`OPENAI_API_KEY` fails the step even with nothing waiting; and afterwards any candidate left for
+review for a reason that is not one of the five review gates is an unexpected refusal and fails the
+step. The five gates are pinned by a test that runs each against the real function, so a reworded
+gate cannot silently become a failure, nor a failure a gate.
+
+The worker **starts without an embedding key** rather than refusing to: one that exited would stop
+the polls as well and leave only a restart loop as evidence. It polls, fails promotion loudly each
+day, and `ops:health` reports it.
+
+**Surviving restarts without duplicating.** Schedules are upserted by id, so registering on every
+start updates in place. Verified against a real Redis and the real worker process: after four starts
+there were exactly two schedulers and two pending runs. If the worker is down across a tick the one
+overdue job runs when it returns — there is no backlog of missed days, which for "anything new since
+last time" is exactly right. Registration also *removes* any scheduler no longer in the registry, so
+a renamed schedule cannot stay in Redis firing a job nobody expects.
+
+**Nothing a scheduled job logs is a recipient.** The database's gate errors name the address they
+refuse, which is right for an operator at a terminal and wrong for a log line that outlives them.
+Everything the report logs passes through a redacting logger, and items are identified by id.
+
 ---
 
 ## 4. Matching and calibration
@@ -779,9 +834,13 @@ Stated plainly, because a guide that implies completeness is misleading.
   (§3) and the sender refuses without them, but publishing SPF, DKIM and DMARC is a change to the
   organisation's domain and not this system's to make. Until it happens, nothing can be sent
   through a real provider.
-- **Nothing is scheduled.** Sending is a command somebody runs, not a worker on a timer. That is
-  deliberate while the consent and bounce loops are young, but it means an approved intimation waits
-  until a person runs it.
+- **Sending is not scheduled, on purpose.** Polling and promotion run on a timer (§3, Scheduled
+  jobs); sending is a command somebody runs. That is deliberate while the consent and bounce loops
+  are young, and it means an approved intimation waits until a person runs it. The scheduler's only
+  mail-related job is a report that sends nothing.
+- **The scheduler worker has been run natively, not in a container.** The `worker-scheduler` compose
+  service is validated (`docker compose --profile app config`) but the image has not been rebuilt
+  with it, so `docker compose --profile app up -d --build` is still to be done by whoever deploys.
 - **Suppliers are never screened unless linked to a contractor.** The approval trigger refuses an
   intimation for a counterparty whose linked contractor has no current clear screening result, but a
   supplier with no such link is not screened at all. Approving one is a human judgement with no gate
@@ -822,3 +881,10 @@ Stated plainly, because a guide that implies completeness is misleading.
   not contain `test`.
 - **Nothing bills by accident.** `npm test` never reaches a paid API; CI sets no API keys, so a test
   that tries fails the build.
+- **The Redis-backed tests are skipped unless `TEST_REDIS_URL` is set, and then need a database
+  nothing else uses.** Use `TEST_REDIS_URL=redis://localhost:6379/3`. A container started before the
+  compose file moved the app to database 1 still points at database 0, where it consumes the
+  `signal-pipeline` queue and steals the tests' jobs: two tests then time out at 30 seconds while the
+  code is fine. Check with `docker inspect <container> --format '{{range .Config.Env}}{{println .}}{{end}}' | grep REDIS_URL`;
+  recreate stale ones with `docker compose --profile app up -d --force-recreate`. Never run two
+  vitest processes at once either — they share and reset one Postgres database.
