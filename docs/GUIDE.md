@@ -713,8 +713,9 @@ CELLAR also returns sentinel dates. `1001-01-01` appears where entry into force 
 Regulation (EU) 2026/2108 carries it alongside three real dates — taking "the earliest" without
 filtering would have put the year 1001 into a date quoted to a supplier.
 
-EU acts carry no CFR citation, so neither the triage map nor the trade map can say anything about
-them: every one queues for a person, and `auto_promote` is off for this source.
+EU acts carry no CFR citation, so the CFR triage and trade map cannot read them. They are triaged by
+directory code instead (see *EU triage* below), but the trade map has nothing to say about them, so
+every promotion is a person's, and `auto_promote` is off for this source.
 
 A disabled source is still registered, with its terms. A registry that lists only what is easy to
 poll implies the rest does not exist, and an operator entering an Indian rule by hand still needs
@@ -815,6 +816,76 @@ purely because 33 CFR is "Navigable Waters" — so titles whose relevance is con
 now say which part: Corps permits are 33 CFR 320–332 while 165 closes a stretch of water, PHMSA
 pipeline safety is 49 CFR 190–199, DOE appliance efficiency is 10 CFR 429–431, OSHA is 29 CFR 1900s.
 
+### EU triage
+
+All nine EU acts the first poll fetched landed in the review queue as `unknown`, because an EU act
+carries no CFR citation for the triage above to read. The register does classify them, though, and
+the classification is checked here rather than assumed.
+
+**What was verified live (5 Nov 2026).** Listing every predicate on a real act showed the two that
+matter: `cdm:resource_legal_is_about_concept_directory-code`, the *Directory of EU legislation in
+force*, and `cdm:work_is_about_concept_eurovoc`, the EuroVoc descriptors. The Directory is a closed
+scheme of 475 labelled codes in four levels (20 chapters such as `13 Industrial policy and internal
+market`, then sections, subsections and below), the EU's own analogue of a CFR title.
+
+**A first reading of the coverage was wrong, and the correction matters.** A count suggested directory
+codes covered only 20 of 141 acts, which would have left most of the queue undecided. But 121 of the
+141 were *corrigenda*, which inherit descriptors from the act they correct and are dropped before
+triage. Of the real acts, every one has a directory code: **20 of 20** since September, **102 of 102**
+since March, **187 of 187** since last November. So directory codes carry the verdict.
+
+**EuroVoc is context, not logic.** Its descriptors are fine-grained and run to eight or ten per act,
+which makes them good evidence for a reviewer ("customs regulations; export (EU)") and a poor basis for
+a verdict — the same reason matching regulatory prose to trade names was abandoned. They appear in the
+triage reason and are read by nothing else; a test asserts a relevant-sounding descriptor cannot rescue
+an out-of-scope act, nor an irrelevant-sounding one sink an in-scope act.
+
+| Verdict | Examples (from the register's own labels) |
+| --- | --- |
+| `in_scope` | customs rules and the Common Customs Tariff; commercial policy (anti-dumping, safeguards); transport infrastructure, inland transport, shipping; energy; industrial policy's sectoral operations (iron and steel, shipbuilding); metrology, electrical material, dangerous substances; trans-European networks; environment; working conditions |
+| `out_of_scope` | agriculture, fisheries, air transport, taxation, competition, company law, justice and home affairs, culture and science; and, within the internal market, foodstuffs, medicinal products and cosmetics |
+| `unknown` | everything not decided, including consumer protection, motor vehicles, social security, and chapter 18 |
+
+Rules follow the CFR table's discipline. **Longest prefix wins**, which is how a section is cut from
+its chapter: all of Energy is in scope except its statistics, and the internal market's approximation
+of laws is decided product by product rather than as a block. An act is `in_scope` if *any* code is,
+`out_of_scope` only if *every* code positively is, and `unknown` otherwise — including when it has no
+code, so a missing classification keeps an act in the queue and is never read as irrelevance.
+**Chapter 18 (Common Foreign and Security Policy) is deliberately `unknown`**: it carries the
+restrictive-measures regulations, which are sanctions, which the screening engine exists for.
+
+Every prefix in the table is checked against a capture of the full scheme, so a mistyped one fails a
+test instead of silently never matching.
+
+**What it did to the real queue (5 Nov 2026).** Twenty EU acts, all `unknown` before. After: **8 in
+scope, 4 out of scope, 8 unknown.** The four hidden are the right ones — two food and plant-health
+regulations, one on borders and immigration, one on fisheries. This is a smaller cut than "the queue
+is noise" suggested, and honestly so: most of what the EU published that month *is* relevant (customs,
+safety at work, the defence-industry package), and what remains `unknown` is unknown on purpose —
+four food-additive and food-contact regulations under consumer protection, which this table does not
+decide, and two sanctions regulations, which must stay visible. The gain is as much that the eight
+in-scope acts now say *why* they matter, with the register's own labels and descriptors, as that four
+disappeared.
+
+Two imperfections are visible in the real data and left in rather than tuned away. A fish tariff
+quota is `in_scope` because customs rules are decided by chapter, not by product; and `13.20.70
+Other industrial sectors` is a catch-all, so the reason says so rather than claiming it matched steel.
+Both err towards showing a reviewer something, which is the direction this design prefers.
+
+**If the register cannot classify, the poll fails.** An empty answer would ingest every act as
+`unknown` and report success, which is a quiet way to put the queue's noise back. Failing is louder,
+and the scheduled run retries.
+
+**EU acts stay manual-promote.** A CELEX number tells the CFR trade map nothing, and no EU-side map
+has been built, so `auto_promote` is off for EUR-Lex and a test asserts it. Triage only decides what a
+reviewer is shown.
+
+Limits worth knowing: `npm run regulatory -- --poll --source=EU_EURLEX` reads the acts but does not
+fetch classifications (that script predates this and was left unchanged), so use
+`npm run jobs -- --run=regulatory-daily` for classified EU acts. And the table has been judged against
+labels, not against rules reviewed by someone who works in EU product law; treat `out_of_scope` as a
+reasoned default and revisit it when a reviewer disagrees.
+
 ### Provenance
 
 A promoted policy carries `source_code`, `source_document_number`, `source_url`, `published_on`,
@@ -852,8 +923,9 @@ Stated plainly, because a guide that implies completeness is misleading.
   system is careful to distinguish from safe.
 - **Nothing is ever `verified`** against an issuing register.
 - **Two sources poll, one of them unattended.** The US Federal Register (with automatic promotion)
-  and EUR-Lex, whose acts always queue for a person. India and the US states publish nothing
-  machine-readable, so rules from them are entered by hand and carry no provenance.
+  and EUR-Lex, whose acts are triaged by directory code but always promoted by a person — no
+  EU-side trade map exists. India and the US states publish nothing machine-readable, so rules from
+  them are entered by hand and carry no provenance.
 - **A state guard that reads titles can be wrong in both directions.** It withholds on any state
   named, so a rule that mentions a state without binding it (a national rule citing *"Washington"*
   as an example) is held for a person — safe, but a glance each time. It cannot see a state rule

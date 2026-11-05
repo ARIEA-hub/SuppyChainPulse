@@ -38,7 +38,7 @@ import { runStep, type StepDetail, type StepOutcome } from "@/lib/jobs/run-step"
 import { consoleLogger, type Logger } from "@/lib/logger";
 import { autoPromotePending, type AutoPromoteItem } from "@/lib/regulatory/auto-promote";
 import { ingestDocuments, listSources, recordPoll, type RegulatorySource } from "@/lib/regulatory/candidates";
-import { fetchEuActs } from "@/lib/regulatory/eurlex";
+import { createEuAdapter } from "@/lib/regulatory/eu-classification";
 import { fetchFinalRules, type RegulatoryDocument } from "@/lib/regulatory/federal-register";
 
 export const REGULATORY_DAILY_JOB = "regulatory-daily";
@@ -60,15 +60,14 @@ export interface SourceAdapter {
  * continues from there rather than skipping a gap.
  */
 const FEDERAL_REGISTER_LIMIT = 500;
-const EUR_LEX_ROW_LIMIT = 400;
 
 export const SOURCE_ADAPTERS: Readonly<Record<string, SourceAdapter>> = {
   US_FEDERAL_REGISTER: {
     fetch: (source, since) => fetchFinalRules({ since, limit: FEDERAL_REGISTER_LIMIT, apiBase: source.apiBase ?? undefined }),
   },
-  EU_EURLEX: {
-    fetch: (source, since) => fetchEuActs({ since, limit: EUR_LEX_ROW_LIMIT, endpoint: source.apiBase ?? undefined }),
-  },
+  // The acts, each joined to what the register says it is about, so triage has something to read.
+  // An EU act carries no CFR citation; without this every one lands in the queue as "unknown".
+  EU_EURLEX: createEuAdapter(),
 };
 
 // -----------------------------------------------------------------------------------------------

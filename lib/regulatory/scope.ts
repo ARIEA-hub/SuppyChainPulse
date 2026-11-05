@@ -105,8 +105,14 @@ function verdictFor(titleNumber: number, partNumber: number | null): TitleRule |
  * out of scope is the document itself called out of scope.
  */
 export function classifyScope(
-  citations: ReadonlyArray<{ title: string | null; part: string | null }>,
+  citations: ReadonlyArray<{ title: string | null; part: string | null; chapter?: string | null }>,
 ): ScopeVerdict {
+  // An EU act carries directory codes, not CFR parts. They are told apart by the marker in `title`,
+  // so no new field is needed on the candidate table and a CFR citation is never misread.
+  if (citations.some((citation) => citation.title === EU_DIRECTORY || citation.title === EU_EUROVOC)) {
+    return classifyEuDirectory(citations.map((citation) => ({ title: citation.title, part: citation.part, chapter: citation.chapter ?? null })));
+  }
+
   if (citations.length === 0) {
     return { scope: "unknown", reason: "No CFR reference given, so the citation says nothing either way." };
   }
@@ -273,5 +279,171 @@ export function detectStateScope(title: string): { state: string; jurisdictionCo
   return {
     state: `${states.length} states (${states.map((s) => s.name).join(", ")})`,
     jurisdictionCode: "<one policy per state; no single jurisdiction fits>",
+  };
+}
+
+
+// -----------------------------------------------------------------------------------------------
+// EU acts, triaged by directory code
+// -----------------------------------------------------------------------------------------------
+
+/**
+ * Markers on a citation saying which system its `part` belongs to. A CFR citation has a numeric
+ * `title`; an EU one has one of these, so `classifyScope` can tell them apart without a new field
+ * on the candidate table.
+ */
+export const EU_DIRECTORY = "EU-DIRECTORY";
+export const EU_EUROVOC = "EU-EUROVOC";
+
+interface DirectoryRule {
+  /** A directory code prefix: `13` is a chapter, `1330` a section, `133018` a subsection. */
+  prefix: string;
+  scope: RegulatoryScope;
+  /** Why, in words a reviewer can check against the Directory of EU legislation in force. */
+  label: string;
+}
+
+/**
+ * What an EU act is about, by the Directory of EU legislation in force — the EU's own coarse,
+ * closed classification, the analogue of a CFR title.
+ *
+ * **Longest prefix wins**, which is how a section is carved out of its chapter: all of Energy (`12`)
+ * is in scope except Statistics (`1207`), and Industrial policy's sectoral operations (`1320`) are
+ * in scope except aeronautics, textiles and leather. Every prefix below is a real code in the
+ * register (a test checks this against a capture of all 475), and chapters are never decided whole
+ * where the register itself splits them: the CFR table learned that lesson with a Coast Guard
+ * safety zone filed under "Navigable Waters".
+ *
+ * The same asymmetry as the CFR table applies. A wrong `out_of_scope` costs a regulation suppliers
+ * needed to hear about; a wrong `unknown` costs a reviewer a glance. So `out_of_scope` is reserved
+ * for subject matter that is plainly not this platform's — agriculture, fisheries, air transport,
+ * taxation — and anything uncertain is left to match no rule at all.
+ *
+ * Chapter 18 (Common Foreign and Security Policy) is deliberately `unknown`, not out: it carries
+ * the restrictive-measures regulations, i.e. sanctions, which the screening engine exists for.
+ */
+const EU_DIRECTORY_RULES: readonly DirectoryRule[] = [
+  // --- trade flows and what they cost ----------------------------------------------------------
+  { prefix: "0210", scope: "in_scope", label: "General customs rules" },
+  { prefix: "0220", scope: "in_scope", label: "Basic customs instruments" },
+  { prefix: "0230", scope: "in_scope", label: "Application of the Common Customs Tariff" },
+  { prefix: "0240", scope: "in_scope", label: "Specific customs rules" },
+  { prefix: "1160", scope: "in_scope", label: "Commercial policy (anti-dumping, safeguards, trade defence)" },
+  { prefix: "0710", scope: "in_scope", label: "Transport infrastructure" },
+  { prefix: "0720", scope: "in_scope", label: "Inland transport" },
+  { prefix: "0730", scope: "in_scope", label: "Shipping" },
+
+  // --- what is made, and to what standard ------------------------------------------------------
+  { prefix: "12", scope: "in_scope", label: "Energy" },
+  { prefix: "1207", scope: "unknown", label: "Energy statistics" },
+  { prefix: "1320", scope: "in_scope", label: "Industrial policy: sectoral operations (iron and steel, shipbuilding, ...)" },
+  // A catch-all, and said to be one: it is where the 2026 defence-industry package was filed, which
+  // is in scope (procurement, permit acceleration, a chemicals derogation), but "iron and steel,
+  // shipbuilding" would be the wrong thing to tell a reviewer it matched.
+  { prefix: "132070", scope: "in_scope", label: "Other industrial sectors, a catch-all that includes the defence industry" },
+  { prefix: "132030", scope: "unknown", label: "Aeronautical industry" },
+  { prefix: "132040", scope: "unknown", label: "Textiles" },
+  { prefix: "132050", scope: "unknown", label: "Leather, hides, skins and footwear" },
+  { prefix: "133005", scope: "in_scope", label: "Approximation of laws: general, programmes" },
+  { prefix: "133012", scope: "in_scope", label: "Metrology" },
+  { prefix: "133013", scope: "in_scope", label: "Electrical material" },
+  { prefix: "133018", scope: "in_scope", label: "Dangerous substances" },
+  { prefix: "133099", scope: "in_scope", label: "Other sectors for approximation of laws" },
+  { prefix: "1360", scope: "in_scope", label: "Trans-European networks" },
+  { prefix: "1510", scope: "in_scope", label: "Environment" },
+  { prefix: "052020", scope: "in_scope", label: "Working conditions (health and safety at work)" },
+
+  // --- plainly not this platform ---------------------------------------------------------------
+  { prefix: "01", scope: "out_of_scope", label: "General, financial and institutional matters" },
+  { prefix: "03", scope: "out_of_scope", label: "Agriculture" },
+  { prefix: "04", scope: "out_of_scope", label: "Fisheries" },
+  { prefix: "0510", scope: "out_of_scope", label: "Freedom of movement for workers" },
+  { prefix: "0740", scope: "out_of_scope", label: "Air transport" },
+  { prefix: "08", scope: "out_of_scope", label: "Competition policy" },
+  { prefix: "09", scope: "out_of_scope", label: "Taxation" },
+  { prefix: "10", scope: "out_of_scope", label: "Economic and monetary policy and free movement of capital" },
+  { prefix: "133014", scope: "out_of_scope", label: "Foodstuffs" },
+  { prefix: "133015", scope: "out_of_scope", label: "Proprietary medicinal products" },
+  { prefix: "133016", scope: "out_of_scope", label: "Cosmetics" },
+  { prefix: "1540", scope: "out_of_scope", label: "Protection of animals" },
+  { prefix: "16", scope: "out_of_scope", label: "Science, information, education and culture" },
+  { prefix: "17", scope: "out_of_scope", label: "Law relating to undertakings" },
+  { prefix: "19", scope: "out_of_scope", label: "Area of freedom, security and justice" },
+  { prefix: "20", scope: "out_of_scope", label: "People's Europe" },
+
+  // --- deliberately not decided, with the reason ------------------------------------------------
+  { prefix: "18", scope: "unknown", label: "Common Foreign and Security Policy (carries sanctions)" },
+];
+
+/** Exported for the test that checks every prefix against the register. */
+export const EU_DIRECTORY_PREFIXES: readonly string[] = EU_DIRECTORY_RULES.map((rule) => rule.prefix);
+
+const ruleFor = (code: string): DirectoryRule | null => {
+  let best: DirectoryRule | null = null;
+  for (const rule of EU_DIRECTORY_RULES) {
+    if (code.startsWith(rule.prefix) && (best === null || rule.prefix.length > best.prefix.length)) best = rule;
+  }
+  return best;
+};
+
+/** `133014` -> `13.30.14`, the way the Directory writes it. */
+export const dottedDirectoryCode = (code: string): string => code.replace(/(\d{2})(?=\d)/g, "$1.");
+
+export interface EuCitation {
+  title: string | null;
+  part: string | null;
+  chapter: string | null;
+}
+
+const describeCode = (citation: EuCitation): string =>
+  `${dottedDirectoryCode(citation.part ?? "?")}${citation.chapter === null ? "" : ` ${citation.chapter}`}`;
+
+/**
+ * Judge an EU act by its directory codes, with its EuroVoc descriptors shown for context.
+ *
+ * The descriptors are in the reason and nowhere in the logic: they are numerous and fine-grained,
+ * which makes them good evidence for a human and a poor basis for a verdict.
+ *
+ * As with the CFR map, an act is `in_scope` if **any** code is, `out_of_scope` only when **every**
+ * code is positively so, and `unknown` otherwise — including when it has no code at all, so an
+ * unclassified act is kept in the queue and never read as irrelevant.
+ */
+export function classifyEuDirectory(citations: readonly EuCitation[]): ScopeVerdict {
+  const codes = citations.filter((citation) => citation.title === EU_DIRECTORY && citation.part !== null);
+  const descriptors = citations
+    .filter((citation) => citation.title === EU_EUROVOC && citation.chapter !== null)
+    .slice(0, 6)
+    .map((citation) => citation.chapter as string);
+  const about = descriptors.length === 0 ? "" : ` Descriptors: ${descriptors.join("; ")}.`;
+
+  if (codes.length === 0) {
+    return { scope: "unknown", reason: `No directory code, so nothing says what area of law this falls under.${about}` };
+  }
+
+  const judged = codes.map((citation) => ({ citation, rule: ruleFor(citation.part as string) }));
+
+  const inScope = judged.find((entry) => entry.rule?.scope === "in_scope");
+  if (inScope !== undefined) {
+    // Say which rule decided it when that adds something the register's own label does not: a match
+    // through a parent ("under Energy"), or a rule that qualifies its own section ("a catch-all").
+    // When the rule just repeats the register's label, saying it twice is noise.
+    const rule = inScope.rule as DirectoryRule;
+    const exact = rule.prefix === inScope.citation.part;
+    const repeats = rule.label.toLowerCase() === (inScope.citation.chapter ?? "").toLowerCase();
+    const via = exact && repeats ? "" : exact ? ` (${rule.label})` : ` (under ${rule.label})`;
+    return { scope: "in_scope", reason: `Directory code ${describeCode(inScope.citation)}${via} is in scope.${about}` };
+  }
+
+  if (judged.every((entry) => entry.rule?.scope === "out_of_scope")) {
+    return {
+      scope: "out_of_scope",
+      reason: `Only classified under ${judged.map((entry) => describeCode(entry.citation)).join("; ")}.${about}`,
+    };
+  }
+
+  const undecided = judged.filter((entry) => entry.rule?.scope !== "out_of_scope");
+  return {
+    scope: "unknown",
+    reason: `Directory ${undecided.map((entry) => describeCode(entry.citation)).join("; ")} is not one this triage decides.${about}`,
   };
 }
