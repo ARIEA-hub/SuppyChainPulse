@@ -895,6 +895,14 @@ publication, which is why the retrieved text is kept beside the link rather than
 Re-polling refreshes a candidate nobody has looked at yet and leaves a decided one untouched — the
 database refuses the update, so a poll cannot quietly reopen a review.
 
+### Checking claims before sending
+
+Pending supplier messages state facts (a rule's date, a quantity, "within N weeks"). `npm run research
+-- --brief=<requirementId>` or the page `/requirements/<id>/brief` checks each against our records and,
+on request (`--verify`), against the issuing register. Results: verified, conflict, stale, unverified,
+could not check. The ledger (`claim_checks`) is append-only. The brief warns; it does not block
+approval. Full scope and limits: `docs/CAPABILITIES.md`.
+
 ---
 
 ## 10. What is not built

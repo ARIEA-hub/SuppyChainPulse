@@ -136,6 +136,11 @@ export default async function RequirementPage({
         </Link>
       </p>
       <h1 className="mt-1 text-xl font-semibold tracking-tight">{requirement.label}</h1>
+      <p className="mt-1 text-[12px]">
+        <Link href={`/requirements/${id}/brief`} className="underline">
+          Check the claims in the drafts (research brief)
+        </Link>
+      </p>
       {requirement.description !== null && (
         <p className="mt-2 text-[13px] text-muted-foreground">{requirement.description}</p>
       )}
