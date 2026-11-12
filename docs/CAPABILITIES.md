@@ -27,26 +27,42 @@ Known limits, stated plainly:
 - Brief results from the register are shown with their age; after 7 days the brief says to re-run.
 - "Credible is not correct." A rating never turns an unchecked claim into a verified one.
 
-### Data (pending; needs your go-ahead)
+### Data (built)
 
-Public port-flow data first (commonly applicable to every company on the platform): cleaning and a
-quality report, trends and statistics, SVG charts, key findings, and a "is this data misleading?"
-check (coverage gaps, revisions, definitional changes).
+Public port-flow data first (IMF PortWatch, already loaded): `lib/data/`. `npm run data -- --place=Rotterdam`
+or the page `/data?q=Rotterdam`. Read-only.
 
-Stance on data tiers:
+| Skill | How |
+|---|---|
+| Clean and describe quality | `quality.ts` reports gaps, empty days, extreme days, zero runs and age. It describes problems and never repairs them: nothing is filled or clipped. |
+| Statistics and trend | `stats.ts`: complete-week totals, rank-based trend (Mann-Kendall, Theil-Sen), gap-aware. Says "no clear trend" when that is the answer. |
+| Visualise | `charts.ts`: plain SVG, line breaks at a gap, axis starts at zero, escapes all text. |
+| Key findings | `analysis.ts`: sentences built from computed numbers. Never states a cause. |
+| Question misleading data | Five questions asked of every series: is it all there, is the latest stretch final (PortWatch revises), is the trend a few weeks, could the season explain it (under two years cannot rule it out), is the move bigger than usual. |
 
-1. **Public** data that applies to most users' traits and parameters.
-2. **Usage** data (what operators accept, withhold, correct), recorded with reasons.
-3. **Our own dataset**, compiled gradually from 2, never from the system's own outputs.
+A real catch: the development database has a 104-day hole in Rotterdam from 2026-06-08 and stops 34 days
+ago. The report rates it "not reliable" and declines to compare recent weeks.
 
-Guardrail: only **human-labelled decisions with a reason** feed personalisation. A model trained on
-its own predictions learns its own errors with growing confidence.
+Data tiers: (1) public data, applicable to most users; (2) usage data, recorded with reasons;
+(3) our own dataset, compiled gradually from (2), never from the system's own outputs. Only
+**human-labelled decisions with a reason** feed personalisation, because a model trained on its own
+predictions learns its own errors with growing confidence.
 
-### Business / finance (pending; needs your go-ahead)
+### Business / finance (built, supply-chain only)
 
-Supply-chain only: landed cost and working-capital breakdown, sensitivity (which input moves profit
-most), a budget for a sourcing decision, comparison of options, and a one-page breakdown. No general
-accounting, close or audit work.
+`lib/finance/`, composed on the existing `landedCost`, `safetyStock` and `workingCapital`. Nothing is
+recomputed beside them. `npm run finance -- --file=decision.json`.
+
+| Skill | How |
+|---|---|
+| Landed cost, working capital | Already in `lib/procurement` (duty on CIF, recoverable tax out of cost, cash conversion cycle). |
+| Compare options | `options.ts`: effective unit cost = landed + safety-stock carry for lead-time variability - financing value of payment terms. |
+| Sensitivity / profit drivers | One-at-a-time swing on price, exchange rate, freight, duty, lead time, lead-time variability, largest first. |
+| Decision support | Break-even for the runner-up: how far its duty, price or freight must move to win. A close call is named close. |
+| Budget | Cash timeline: when cash leaves and returns, and the peak cash tied up. |
+| One-page breakdown | `decision.ts`: deterministic markdown, every assumption listed. |
+
+Not built (outside the supply-chain boundary): general accounting, close, audit, journal entries.
 
 ## Learning from mistakes: reason, countermeasure, guard
 
