@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import {
   assessCapability,
   buildIntimations,
+  formatNeededBy,
   findSubstitution,
   rankSuppliers,
   type SupplierCapability,
@@ -310,6 +311,39 @@ describe("buildIntimations", () => {
 
     expect(intimations[0].message).toMatch(/affect the whole market at once/);
     expect(intimations[0].message).toMatch(/EPA Section 111/);
+  });
+
+  describe("the deadline", () => {
+    const ask = (extra: Record<string, unknown>) =>
+      buildIntimations(assessments, { requirementLabel: requirement.label, quantity: 400, ...extra }).map((entry) => entry.message);
+
+    it("quotes the date, not a count of weeks", () => {
+      for (const message of ask({ neededBy: "2027-04-07", neededInWeeks: 23 })) {
+        expect(message).toContain("400 units by 2027-04-07.");
+        expect(message).not.toMatch(/within \d+ weeks?/);
+      }
+    });
+
+    it("says nothing about a deadline when none is recorded, and never invents a date", () => {
+      for (const message of ask({})) {
+        expect(message).not.toMatch(/ by \d{4}-\d{2}-\d{2}/);
+        expect(message).not.toMatch(/within \d+ weeks?/);
+      }
+      // A count of weeks alone is not enough to quote a date, so nothing is quoted.
+      for (const message of ask({ neededInWeeks: 23 })) expect(message).not.toMatch(/within|by \d{4}/);
+    });
+
+    it("reads a database DATE (local midnight) as the day that was stored", () => {
+      // new Date(y, m, d) is local midnight, exactly what node-pg returns for a DATE column.
+      expect(formatNeededBy(new Date(2027, 3, 7))).toBe("2027-04-07");
+      expect(formatNeededBy("2027-04-07")).toBe("2027-04-07");
+    });
+
+    it("refuses a value that is not a date instead of printing it", () => {
+      expect(formatNeededBy("next Tuesday")).toBeNull();
+      expect(formatNeededBy(new Date("nonsense"))).toBeNull();
+      for (const message of ask({ neededBy: "next Tuesday" })) expect(message).not.toMatch(/ by next/);
+    });
   });
 
   it("asks a question of a supplier whose capability is unstated", () => {

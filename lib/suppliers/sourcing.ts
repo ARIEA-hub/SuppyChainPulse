@@ -207,6 +207,7 @@ export async function sourceRequirement(
     requirementLabel: requirement.label,
     quantity: requirement.quantityUnits ?? undefined,
     neededInWeeks,
+    neededBy: requirement.neededBy ?? undefined,
     regulatoryDriver: requirement.regulatoryDriver ?? undefined,
   });
   const intimationBySupplier = new Map(intimations.map((entry) => [entry.supplierId, entry]));

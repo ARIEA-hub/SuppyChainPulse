@@ -505,12 +505,37 @@ export interface Intimation {
   leadTimeWeeks: number;
 }
 
+/**
+ * The needed-by date as `YYYY-MM-DD`.
+ *
+ * A string is taken as given if it is already a calendar date. A `Date` is read in LOCAL time: node-pg
+ * returns a DATE column as local midnight, so the local calendar day is the stored day, and reading
+ * it in UTC would report the previous day anywhere east of Greenwich (a known trap in this codebase).
+ */
+export function formatNeededBy(value: Date | string): string | null {
+  if (typeof value === "string") return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+  if (Number.isNaN(value.getTime())) return null;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+}
+
 export function buildIntimations(
   assessments: readonly CapabilityAssessment[],
-  context: { requirementLabel: string; quantity?: number; neededInWeeks?: number; regulatoryDriver?: string },
+  context: {
+    requirementLabel: string;
+    quantity?: number;
+    /** Accepted for compatibility; no longer quoted. An interval is only true on the day it is written. */
+    neededInWeeks?: number;
+    /** The date it is needed by. Quoted as an absolute date; with none recorded, no deadline is stated. */
+    neededBy?: Date | string;
+    regulatoryDriver?: string;
+  },
 ): Intimation[] {
   const volume = context.quantity === undefined ? "significant volume" : `${context.quantity} units`;
-  const deadline = context.neededInWeeks === undefined ? "" : ` within ${context.neededInWeeks} weeks`;
+  // "Within 23 weeks" is true on the day it is drafted and false once the draft has sat a while, and
+  // nothing re-checks it. A date does not age. With no date recorded nothing is said, never a default.
+  const neededOn = context.neededBy === undefined ? null : formatNeededBy(context.neededBy);
+  const deadline = neededOn === null ? "" : ` by ${neededOn}`;
   const driver =
     context.regulatoryDriver === undefined
       ? ""

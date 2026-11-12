@@ -73,7 +73,7 @@ fixing the instance. Real mistakes from this project:
 |---|---|---|---|
 | A blocked DNS lookup reported a domain as having no SPF record | "Could not ask" was folded into "answered: none" | Separate `unchecked` / `could_not_check` outcomes everywhere | Tests that an unreachable register is never "not found" or "verified" |
 | State-name matching over-reached (substring hits) | Matching on fragments, not whole names | Name every state, scope every state | State guard tests |
-| "Within 23 weeks" went wrong once approved weeks later | Relative wording computed at drafting time | `stale` status detects it before sending | `claims.test.ts` stale case; root-cause fix (quote an absolute date) is proposed, not yet made |
+| "Within 23 weeks" went wrong once approved weeks later | Relative wording computed at drafting time | `stale` status detects it before sending | `claims.test.ts` stale case; root-cause fix made: drafts now quote "by YYYY-MM-DD", which does not age. Old drafts are still read and still report stale |
 | Two Redis tests timed out | Stale containers on the same Redis db | Test Redis db 3 | Documented in GUIDE §11 |
 | Regex mangled by shell heredocs | Tool layer rewrites backslashes | Write code with the file tools; scan for control characters | Noted in project memory |
 
@@ -97,6 +97,5 @@ a candidate already requires a reason, so those are good labels.
 
 ## Decisions waiting on you
 
-- Change drafting to quote an absolute date instead of "within N weeks"? (Modifies `lib/suppliers/capability.ts`.)
 - Block approval while a claim is in conflict? Today the brief warns; it does not block.
 - Start personalising once enough reasoned human decisions exist (not before)?

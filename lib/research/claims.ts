@@ -38,6 +38,7 @@ export type ClaimKey =
   | "effective_date"
   | "quantity"
   | "deadline_weeks"
+  | "deadline_date"
   | "lead_time_weeks"
   | "capability_direct"
   | "adaptation";
@@ -52,7 +53,10 @@ export interface ExtractedClaim {
 const DRIVER = /driven by ([\s\S]+?), so it will affect/;
 const DRIVER_WITH_DATE = /^([\s\S]*) taking effect on (\d{4}-\d{2}-\d{2})$/;
 const QUANTITY = /(\d[\d,]*) units/;
+/** Old wording: an interval that is only true on the day it was written. Still read, so old drafts are checked. */
 const DEADLINE = /within (\d+) weeks?/;
+/** Current wording: an absolute date, which does not age. The trailing full stop separates it from "taking effect on". */
+const DEADLINE_DATE = / by (\d{4}-\d{2}-\d{2})\./;
 const LEAD_TIME = /about (\d+(?:\.\d+)?) weeks of work/;
 const CAPABILITY = /Your stated capability already covers this/;
 const ADAPTATION = /^• (.+?): (.+)$/gm;
@@ -76,6 +80,9 @@ export function extractClaims(body: string): ExtractedClaim[] {
 
   const deadline = DEADLINE.exec(body);
   if (deadline !== null) claims.push({ key: "deadline_weeks", text: deadline[0], value: deadline[1] });
+
+  const deadlineDate = DEADLINE_DATE.exec(body);
+  if (deadlineDate !== null) claims.push({ key: "deadline_date", text: `by ${deadlineDate[1]}`, value: deadlineDate[1] });
 
   const lead = LEAD_TIME.exec(body);
   if (lead !== null) claims.push({ key: "lead_time_weeks", text: lead[0], value: lead[1] });
@@ -219,6 +226,19 @@ export function checkDraftClaims(draft: DraftFacts, records: RecordFacts): Claim
           );
         } else {
           add(claim, "verified", String(now), "requirements.needed_by", null);
+        }
+        break;
+      }
+
+      case "deadline_date": {
+        // An absolute date cannot go stale by waiting: it is either the recorded date or it is not.
+        const neededBy = records.requirement.neededBy;
+        if (neededBy === null) {
+          add(claim, "unverified", null, "requirements.needed_by", "No needed-by date is recorded for the requirement.");
+        } else if (neededBy === claim.value) {
+          add(claim, "verified", neededBy, "requirements.needed_by", null);
+        } else {
+          add(claim, "conflict", neededBy, "requirements.needed_by", `The draft says by ${claim.value}; the requirement records ${neededBy}.`);
         }
         break;
       }

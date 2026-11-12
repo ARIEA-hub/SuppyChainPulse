@@ -85,6 +85,38 @@ describe("checking a draft against our records", () => {
   });
 });
 
+describe("the absolute-date wording", () => {
+  const NEW_BODY = BODY.replace("within 23 weeks", "by 2027-04-07");
+
+  it("reads the new wording and not as the old interval", () => {
+    const keys = extractClaims(NEW_BODY).map((c) => c.key);
+    expect(keys).toContain("deadline_date");
+    expect(keys).not.toContain("deadline_weeks");
+  });
+  it("does not mistake 'taking effect on' for a deadline", () => {
+    expect(extractClaims(BODY).map((c) => c.key)).not.toContain("deadline_date");
+  });
+  it("stays true however long the draft sits", () => {
+    for (const asOf of ["2026-10-21", "2027-01-01", "2027-03-30"]) {
+      const checks = checkDraftClaims(draft({ body: NEW_BODY }), records({ asOf: new Date(`${asOf}T00:00:00Z`) }));
+      expect(byKey(checks, "deadline_date")[0].status).toBe("verified");
+      expect(byKey(checks, "deadline_weeks")).toHaveLength(0);
+    }
+  });
+  it("a changed needed-by date is a conflict, not stale", () => {
+    const checks = checkDraftClaims(draft({ body: NEW_BODY }), records({ requirement: { quantityUnits: 400, neededBy: "2027-06-01" } }));
+    expect(byKey(checks, "deadline_date")[0].status).toBe("conflict");
+  });
+  it("an unrecorded needed-by date is unverified", () => {
+    const checks = checkDraftClaims(draft({ body: NEW_BODY }), records({ requirement: { quantityUnits: 400, neededBy: null } }));
+    expect(byKey(checks, "deadline_date")[0].status).toBe("unverified");
+  });
+  it("old drafts are still read, and still report stale", () => {
+    const checks = checkDraftClaims(draft(), records({ asOf: new Date("2026-11-11T00:00:00Z") }));
+    expect(byKey(checks, "deadline_weeks")[0].status).toBe("stale");
+  });
+});
+
 describe("checking a stored rule against its register", () => {
   const policy: PolicyFacts = {
     policyId: "22222222-2222-2222-2222-222222222222",

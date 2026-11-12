@@ -433,6 +433,11 @@ same thing on the same day. Suppliers told early can reserve capacity rather tha
 sourcing drafts a message per contactable supplier — one wording for those who already qualify,
 another that lists the changes for those who would have to adapt.
 
+A draft states the deadline as the actual date ("400 units by 2027-03-31"), never as "within N weeks":
+an interval is true only on the day it is written and wrong once the draft has sat. With no needed-by
+date recorded the draft states no deadline at all; no date is ever defaulted. Drafts written before
+this change are left as they are and the research check reports their "within N weeks" as stale.
+
 Nothing is ever sent. A draft must be approved or withheld by a profile holding
 `approve_intimation`, withholding demands a reason, and a decision cannot be revisited — reversing
 one quietly would erase why the current state is current. There is no sender; approval only queues.
