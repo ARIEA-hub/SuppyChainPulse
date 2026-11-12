@@ -439,8 +439,13 @@ one quietly would erase why the current state is current. There is no sender; ap
 
 ```
 drafted ──approve──▶ approved ──(no sender exists)──▶ sent
+   │       (reason optional)
    └─────withhold──▶ withheld  (reason required)
 ```
+
+An approval may carry a written reason (migration 0028). It is optional: forcing text would put "ok"
+in the column. A blank reason is stored as nothing, never as an empty string. An approval *with* a
+reason is a usable label for the learning loop; one without is not (see `docs/CAPABILITIES.md`).
 
 ---
 

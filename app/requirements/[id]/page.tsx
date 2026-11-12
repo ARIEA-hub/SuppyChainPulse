@@ -71,6 +71,9 @@ function Option({
           </summary>
           <p className="mt-2 text-[12px] font-medium">{option.intimation.subject}</p>
           <p className="mt-1 whitespace-pre-wrap text-[12px] text-muted-foreground">{option.intimation.body}</p>
+          {option.intimation.approvalReason !== null && (
+            <p className="mt-2 text-[11px]">Approved because: {option.intimation.approvalReason}</p>
+          )}
           {option.intimation.withheldReason !== null && (
             <p className="mt-2 text-[11px]">Withheld: {option.intimation.withheldReason}</p>
           )}
@@ -81,7 +84,11 @@ function Option({
                 <input type="hidden" name="action" value="approve-intimation" />
                 <input type="hidden" name="requirementId" value={requirementId} />
                 <input type="hidden" name="intimationId" value={option.intimation.id} />
-                <button type="submit" className="rounded border px-3 py-1.5 text-[12px] hover:bg-muted">
+                <label className="text-[11px] text-muted-foreground">
+                  Reason (optional)
+                  <input name="reason" className="ml-2 w-44 rounded border bg-background px-2 py-1 text-[11px]" />
+                </label>
+                <button type="submit" className="ml-2 rounded border px-3 py-1.5 text-[12px] hover:bg-muted">
                   Approve
                 </button>
               </form>

@@ -90,13 +90,13 @@ fixing the instance. Real mistakes from this project:
 - **Readiness** says how much labelled data exists against the 50 per outcome needed before a personal
   prior is worth estimating. Today it is 3 human decisions, so the answer is "not yet", stated plainly.
 
-Finding from real data: approving an intimation records no reason (only withholding does), so
-"approved" can never gather labels. Dismissing a candidate already requires a reason, so those are
-good labels.
+Finding from real data: approving an intimation recorded no reason (only withholding did), so
+"approved" could never gather labels. Fixed in migration 0028: approval now takes an optional written
+reason, and the view reads it. Existing approvals stay without a reason and are not labels. Dismissing
+a candidate already requires a reason, so those are good labels.
 
 ## Decisions waiting on you
 
-- Let approval take an optional reason, so approvals can become labels? (Modifies the approval flow.)
 - Change drafting to quote an absolute date instead of "within N weeks"? (Modifies `lib/suppliers/capability.ts`.)
 - Block approval while a claim is in conflict? Today the brief warns; it does not block.
 - Start personalising once enough reasoned human decisions exist (not before)?

@@ -111,6 +111,7 @@ export interface SupplyOption {
     body: string;
     status: "drafted" | "approved" | "sent" | "withheld";
     approvedBy: string | null;
+    approvalReason: string | null;
     withheldReason: string | null;
   } | null;
 }
@@ -149,6 +150,7 @@ export async function getRequirement(pool: Pool, id: string): Promise<Requiremen
     body: string | null;
     intimation_status: "drafted" | "approved" | "sent" | "withheld" | null;
     approved_by: string | null;
+    approval_reason: string | null;
     withheld_reason: string | null;
   }>(
     // Incapable suppliers are excluded here and counted separately: a list of firms who cannot make
@@ -156,7 +158,7 @@ export async function getRequirement(pool: Pool, id: string): Promise<Requiremen
     `SELECT m.id AS match_id, m.counterparty_id, c.legal_name AS supplier, m.verdict,
             m.lead_time_weeks::text AS lead_time_weeks, m.score::text AS score, m.gaps,
             i.id AS intimation_id, i.urgency, i.subject, i.body, i.status AS intimation_status,
-            i.approved_by, i.withheld_reason
+            i.approved_by, i.approval_reason, i.withheld_reason
        FROM requirement_matches m
        JOIN counterparties c ON c.id = m.counterparty_id
        LEFT JOIN requirement_intimations i ON i.match_id = m.id
@@ -197,6 +199,7 @@ export async function getRequirement(pool: Pool, id: string): Promise<Requiremen
               body: row.body ?? "",
               status: row.intimation_status ?? "drafted",
               approvedBy: row.approved_by,
+              approvalReason: row.approval_reason,
               withheldReason: row.withheld_reason,
             },
     })),
@@ -262,15 +265,20 @@ export async function decideIntimation(
     throw new Error("Withholding an intimation needs a reason — somebody will ask why this supplier was skipped.");
   }
 
+  // A blank reason is "none given" and is stored as NULL, never as an empty string, so the column has
+  // one way of saying nothing was written.
+  const trimmed = reason?.trim() ? reason.trim() : null;
+
   const { rowCount } = await pool.query(
     // `status` is varchar(10); without the casts Postgres deduces varchar from the assignment and
     // text from the comparisons, then refuses the statement for deducing two types for one parameter.
     `UPDATE requirement_intimations
         SET status = $2::text,
             approved_by = CASE WHEN $2::text = 'approved' THEN $3::text ELSE approved_by END,
+            approval_reason = CASE WHEN $2::text = 'approved' THEN $4::text ELSE approval_reason END,
             withheld_reason = CASE WHEN $2::text = 'withheld' THEN $4::text ELSE withheld_reason END
       WHERE id = $1::uuid AND status::text = 'drafted'`,
-    [intimationId, decision, decidedBy, reason ?? null],
+    [intimationId, decision, decidedBy, trimmed],
   );
 
   if (rowCount === 0) {
