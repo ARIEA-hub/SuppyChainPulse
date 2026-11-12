@@ -35,7 +35,8 @@
     "ops:health": "tsx --env-file-if-exists=.env scripts/ops-health.ts",
     "worker:scheduler": "tsx --env-file-if-exists=.env workers/scheduler.worker.ts",
     "jobs": "tsx --env-file-if-exists=.env scripts/jobs.ts",
-    "research": "tsx --env-file-if-exists=.env scripts/research.ts"
+    "research": "tsx --env-file-if-exists=.env scripts/research.ts",
+    "data": "tsx --env-file-if-exists=.env scripts/data.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.127.0",
