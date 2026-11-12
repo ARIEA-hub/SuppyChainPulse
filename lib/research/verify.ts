@@ -13,7 +13,7 @@
  * A page that quietly re-fetched from two registers on every view would be slow, would fail whenever
  * a register had a bad hour, and would leave no record of what was found. Hence the split.
  */
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import {
   checkDraftClaims,
   checkPolicyAgainstRegister,
@@ -23,6 +23,9 @@ import {
 } from "@/lib/research/claims";
 import { RegisterUnavailable, type RegisterLookup } from "@/lib/research/registers";
 import type { ClaimCheck, ClaimStatus } from "@/lib/research/types";
+
+/** Anything that can run a query: a pool, or one connection inside a transaction. */
+export type Queryable = Pick<Pool | PoolClient, "query">;
 
 // -----------------------------------------------------------------------------------------------
 // Evidence: what we hold about one requirement
@@ -43,7 +46,7 @@ export interface RequirementEvidence {
   suppliersAssessed: number;
 }
 
-export async function loadRequirementEvidence(pool: Pool, requirementId: string): Promise<RequirementEvidence | null> {
+export async function loadRequirementEvidence(pool: Queryable, requirementId: string): Promise<RequirementEvidence | null> {
   const { rows } = await pool.query<Record<string, string | number | null>>(
     `SELECT r.id, r.label, r.quantity_units, r.needed_by::text AS needed_by, r.created_by,
             to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS created_on,

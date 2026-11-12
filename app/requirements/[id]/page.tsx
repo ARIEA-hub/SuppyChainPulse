@@ -88,6 +88,10 @@ function Option({
                   Reason (optional)
                   <input name="reason" className="ml-2 w-44 rounded border bg-background px-2 py-1 text-[11px]" />
                 </label>
+                <label className="ml-2 text-[11px] text-muted-foreground">
+                  <input type="checkbox" name="override" className="mr-1" />
+                  Approve despite a conflict (reason required, recorded)
+                </label>
                 <button type="submit" className="ml-2 rounded border px-3 py-1.5 text-[12px] hover:bg-muted">
                   Approve
                 </button>

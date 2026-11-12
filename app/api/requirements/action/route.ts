@@ -57,8 +57,12 @@ export async function POST(request: Request): Promise<NextResponse> {
       }
       const intimationId = String(form.get("intimationId") ?? "");
       const decision = action === "approve-intimation" ? "approved" : "withheld";
-      await decideIntimation(getPool(), intimationId, decision, operator, String(form.get("reason") ?? ""));
-      consoleLogger.info("Intimation decided", { operator, intimationId, decision });
+      // The checkbox is the approver's explicit act; the library still refuses it without a reason.
+      const overrideConflicts = decision === "approved" && form.get("override") === "on";
+      await decideIntimation(getPool(), intimationId, decision, operator, String(form.get("reason") ?? ""), {
+        overrideConflicts,
+      });
+      consoleLogger.info("Intimation decided", { operator, intimationId, decision, overrideConflicts });
       return back(request, requirementId, { done: `Intimation ${decision} by ${operator}.` });
     }
 

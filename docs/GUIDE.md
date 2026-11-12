@@ -448,6 +448,13 @@ drafted ──approve──▶ approved ──(no sender exists)──▶ sent
    └─────withhold──▶ withheld  (reason required)
 ```
 
+**Approval is refused while a claim in the draft contradicts our records** (migration 0029): say the
+quantity was changed after drafting. The check is live, uses our own records only (no register is
+contacted), and the refusal names the claim and what the record says. Stale, unverified and
+could-not-check claims do not block. Fix the record or re-draft; or approve with the "despite a
+conflict" box ticked and a written reason, which is kept with who, when, why and which claim in
+`approval_overrides` and cannot be edited afterwards. Withholding is never blocked.
+
 An approval may carry a written reason (migration 0028). It is optional: forcing text would put "ok"
 in the column. A blank reason is stored as nothing, never as an empty string. An approval *with* a
 reason is a usable label for the learning loop; one without is not (see `docs/CAPABILITIES.md`).

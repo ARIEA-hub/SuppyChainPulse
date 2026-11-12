@@ -11,6 +11,7 @@
  */
 import type { Pool } from "pg";
 import type { RequirementAttribute } from "@/lib/products/compatibility";
+import { describeConflicts, findConflicts } from "@/lib/research/approval-guard";
 import type { CapabilityVerdict, GapType } from "@/lib/suppliers/capability";
 
 export interface RequirementSummary {
@@ -250,15 +251,30 @@ export async function createRequirement(pool: Pool, input: CreateRequirementInpu
  * withholding, would erase why the current state is current. Withholding demands a reason, because
  * "we chose not to contact this supplier" is the sort of decision somebody asks about later.
  *
- * Approval can still be refused by the database if the counterparty has no current clear screening
+ * Approval is refused while a claim in the draft contradicts our own records (a quantity changed after
+ * drafting, a rule's date corrected). That is checked live, inside the approving transaction, against
+ * the database layer only; stale, unverified and could-not-check claims do not block, and no register
+ * is contacted. An approver may override with `overrideConflicts` and a written reason, recorded in
+ * `approval_overrides`; the reason is also stored as the approval's reason, so it is a label.
+ *
+ * Approval can also be refused by the database if the counterparty has no current clear screening
  * result — that gate lives in a trigger and is not restated here.
  */
+export interface DecideOptions {
+  /**
+   * Approve even though a claim in the draft contradicts our records. Only honoured together with a
+   * written reason, and the override is recorded (who, when, why, which claim) in `approval_overrides`.
+   */
+  overrideConflicts?: boolean;
+}
+
 export async function decideIntimation(
   pool: Pool,
   intimationId: string,
   decision: "approved" | "withheld",
   decidedBy: string,
   reason?: string,
+  options: DecideOptions = {},
 ): Promise<void> {
   if (decidedBy.trim() === "") throw new Error("A decision must name who made it.");
   if (decision === "withheld" && (reason === undefined || reason.trim() === "")) {
@@ -268,21 +284,65 @@ export async function decideIntimation(
   // A blank reason is "none given" and is stored as NULL, never as an empty string, so the column has
   // one way of saying nothing was written.
   const trimmed = reason?.trim() ? reason.trim() : null;
+  const notADraft = "That intimation is not a draft any more — its decision has already been made.";
 
-  const { rowCount } = await pool.query(
-    // `status` is varchar(10); without the casts Postgres deduces varchar from the assignment and
-    // text from the comparisons, then refuses the statement for deducing two types for one parameter.
-    `UPDATE requirement_intimations
+  // `status` is varchar(10); without the casts Postgres deduces varchar from the assignment and
+  // text from the comparisons, then refuses the statement for deducing two types for one parameter.
+  const decide = `UPDATE requirement_intimations
         SET status = $2::text,
             approved_by = CASE WHEN $2::text = 'approved' THEN $3::text ELSE approved_by END,
             approval_reason = CASE WHEN $2::text = 'approved' THEN $4::text ELSE approval_reason END,
             withheld_reason = CASE WHEN $2::text = 'withheld' THEN $4::text ELSE withheld_reason END
-      WHERE id = $1::uuid AND status::text = 'drafted'`,
-    [intimationId, decision, decidedBy, trimmed],
-  );
+      WHERE id = $1::uuid AND status::text = 'drafted'`;
 
-  if (rowCount === 0) {
-    throw new Error("That intimation is not a draft any more — its decision has already been made.");
+  // Withholding is always allowed: declining to send can never put a wrong claim in front of anyone.
+  if (decision === "withheld") {
+    const { rowCount } = await pool.query(decide, [intimationId, decision, decidedBy, trimmed]);
+    if (rowCount === 0) throw new Error(notADraft);
+    return;
+  }
+
+  // Approval: check the claims against the records as they stand *now*, in the same transaction that
+  // records the decision, so a record cannot change between the check and the approval. Database
+  // layer only: no register is contacted here.
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const locked = await client.query(
+      "SELECT 1 FROM requirement_intimations WHERE id = $1::uuid AND status::text = 'drafted' FOR UPDATE",
+      [intimationId],
+    );
+    if (locked.rowCount === 0) throw new Error(notADraft);
+
+    const conflicts = await findConflicts(client, intimationId);
+    if (conflicts.length > 0) {
+      if (options.overrideConflicts !== true) {
+        throw new Error(
+          `Cannot approve: ${describeConflicts(conflicts)}. Correct the record or re-draft, ` +
+            "or approve with an override and a written reason.",
+        );
+      }
+      if (trimmed === null) {
+        throw new Error("Approving over a conflict needs a written reason, which is recorded with who and when.");
+      }
+      for (const conflict of conflicts) {
+        await client.query(
+          `INSERT INTO approval_overrides
+             (intimation_id, claim_key, claim_text, claimed_value, found_value, detail, reason, overridden_by)
+           VALUES ($1::uuid, $2::text, $3::text, $4::text, $5::text, $6::text, $7::text, $8::text)`,
+          [intimationId, conflict.claimKey, conflict.claimText, conflict.claimedValue, conflict.foundValue, conflict.detail, trimmed, decidedBy],
+        );
+      }
+    }
+
+    const { rowCount } = await client.query(decide, [intimationId, decision, decidedBy, trimmed]);
+    if (rowCount === 0) throw new Error(notADraft);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
   }
 }
 

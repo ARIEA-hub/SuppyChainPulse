@@ -208,6 +208,7 @@ describe.skipIf(!hasTestDb)("schema + migration runner", () => {
         "0026_research_and_claim_checks.sql",
         "0027_learning_loop.sql",
         "0028_approval_reason.sql",
+        "0029_approval_overrides.sql",
       ]);
     });
 

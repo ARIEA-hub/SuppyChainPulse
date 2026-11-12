@@ -16,6 +16,12 @@ product. Breadth comes later, only where use shows a need.
 | Find and synthesise sources | **Built (narrow)** | `lib/research/search.ts` full-text search over collected rules; `lib/research/brief.ts` one-page brief. Deterministic: no generated prose. |
 | Literature review, interviews | Out of scope | Not a supply-chain-topic problem for this product. |
 
+Approval is now gated on this (migration 0029): `decideIntimation` refuses to approve while a
+database-layer claim in that draft is a **conflict**, computed live inside the approving transaction.
+Stale, unverified and could-not-check do not block, and no register is contacted. An approver can
+override only with a written reason, recorded in `approval_overrides` (who, when, why, which claim) and
+also stored as the approval's reason, so it counts as a label. Withholding is never blocked.
+
 Tools: `npm run research -- --brief=<id> | --verify=<id> | --sources | --search="…"`, and the page
 `/requirements/<id>/brief`. Only `--verify` (and its button) calls a government service or writes.
 
@@ -97,5 +103,4 @@ a candidate already requires a reason, so those are good labels.
 
 ## Decisions waiting on you
 
-- Block approval while a claim is in conflict? Today the brief warns; it does not block.
 - Start personalising once enough reasoned human decisions exist (not before)?
