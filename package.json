@@ -37,7 +37,8 @@
     "jobs": "tsx --env-file-if-exists=.env scripts/jobs.ts",
     "research": "tsx --env-file-if-exists=.env scripts/research.ts",
     "data": "tsx --env-file-if-exists=.env scripts/data.ts",
-    "finance": "tsx --env-file-if-exists=.env scripts/finance.ts"
+    "finance": "tsx --env-file-if-exists=.env scripts/finance.ts",
+    "learn": "tsx --env-file-if-exists=.env scripts/learn.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.127.0",

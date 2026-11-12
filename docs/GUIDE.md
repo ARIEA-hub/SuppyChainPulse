@@ -903,6 +903,12 @@ on request (`--verify`), against the issuing register. Results: verified, confli
 could not check. The ledger (`claim_checks`) is append-only. The brief warns; it does not block
 approval. Full scope and limits: `docs/CAPABILITIES.md`.
 
+### Reading data, comparing options, learning
+
+`npm run data -- --place=Rotterdam` (or `/data`) reads port data critically; `npm run finance -- --file=…`
+compares sourcing options on one page; `npm run learn -- --readiness` and `--mistakes` track what has
+been learned and from what. Scope and limits: `docs/CAPABILITIES.md`.
+
 ---
 
 ## 10. What is not built

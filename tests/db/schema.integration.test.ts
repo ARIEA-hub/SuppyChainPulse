@@ -206,6 +206,7 @@ describe.skipIf(!hasTestDb)("schema + migration runner", () => {
         "0024_india_and_eu_jurisdictions.sql",
         "0025_job_heartbeats.sql",
         "0026_research_and_claim_checks.sql",
+        "0027_learning_loop.sql",
       ]);
     });
 

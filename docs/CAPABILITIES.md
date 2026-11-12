@@ -77,8 +77,26 @@ fixing the instance. Real mistakes from this project:
 | Two Redis tests timed out | Stale containers on the same Redis db | Test Redis db 3 | Documented in GUIDE §11 |
 | Regex mangled by shell heredocs | Tool layer rewrites backslashes | Write code with the file tools; scan for control characters | Noted in project memory |
 
+## The learning loop (built: collection and readiness; personalisation deliberately not yet)
+
+`npm run learn -- --mistakes | --record | --guard=<id> --test=<…> | --readiness`, migration 0027.
+
+- **Mistake log** (`mistake_log`): each entry needs a reason, a countermeasure and a guard. No guard
+  means it shows as *open*; closing it means naming the test or check. Never deleted; a closed entry
+  is final. This session's own mistakes are in it, one still open.
+- **Label rule** (`human_decisions` view): only a decision a person made, **with a written reason**,
+  is a label. The system's automatic promotions are not. This stops personalisation being trained on
+  its own output.
+- **Readiness** says how much labelled data exists against the 50 per outcome needed before a personal
+  prior is worth estimating. Today it is 3 human decisions, so the answer is "not yet", stated plainly.
+
+Finding from real data: approving an intimation records no reason (only withholding does), so
+"approved" can never gather labels. Dismissing a candidate already requires a reason, so those are
+good labels.
+
 ## Decisions waiting on you
 
-- Continue with the Data track and the Finance track?
-- Change drafting to quote an absolute date instead of "within N weeks" (modifies `lib/suppliers/capability.ts`)?
-- Block approval while a claim is in conflict (modifies approval behaviour)? Today the brief warns; it does not block.
+- Let approval take an optional reason, so approvals can become labels? (Modifies the approval flow.)
+- Change drafting to quote an absolute date instead of "within N weeks"? (Modifies `lib/suppliers/capability.ts`.)
+- Block approval while a claim is in conflict? Today the brief warns; it does not block.
+- Start personalising once enough reasoned human decisions exist (not before)?
