@@ -94,7 +94,7 @@ fixing the instance. Real mistakes from this project:
   is a label. The system's automatic promotions are not. This stops personalisation being trained on
   its own output.
 - **Readiness** says how much labelled data exists against the 50 per outcome needed before a personal
-  prior is worth estimating. Today it is 3 human decisions, so the answer is "not yet", stated plainly.
+  prior is worth estimating. Today there are 4 human decisions, only 1 of them with a written reason, so the answer is "not yet", stated plainly.
 
 Finding from real data: approving an intimation recorded no reason (only withholding did), so
 "approved" could never gather labels. Fixed in migration 0028: approval now takes an optional written
