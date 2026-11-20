@@ -926,6 +926,12 @@ approval. Full scope and limits: `docs/CAPABILITIES.md`.
 compares sourcing options on one page; `npm run learn -- --readiness` and `--mistakes` track what has
 been learned and from what. Scope and limits: `docs/CAPABILITIES.md`.
 
+### Personalisation foundations
+
+Records for company profiles, what was shown, what happened afterwards, and when a rule was first seen
+(migrations 0030 to 0033), plus a safe-to-say channel that is built and switched off (0034). They collect;
+nothing learns from them yet. See `docs/CAPABILITIES.md`, `docs/PEAS.md` and `docs/decisions/0001`.
+
 ---
 
 ## 10. What is not built

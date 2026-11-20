@@ -101,6 +101,26 @@ Finding from real data: approving an intimation recorded no reason (only withhol
 reason, and the view reads it. Existing approvals stay without a reason and are not labels. Dismissing
 a candidate already requires a reason, so those are good labels.
 
+## Personalisation foundations (built: collection only; nothing reads it yet)
+
+Per ADR 0001 (accepted) and `docs/PEAS.md`. The primary user is the estimator or procurement lead at an
+owner-operated industrial or trades business. Build or outsource is your choice per part:
+`docs/PROVIDERS.md`.
+
+| Record | Migration | What it holds | Rules made structural |
+|---|---|---|---|
+| Company profiles | 0030 | what a company says about itself, in categories, with the purpose it was collected for | versioned; no purpose, no profile; erasable (business data about named parties) |
+| Exposure log | 0031 | what a reviewer was shown, in what position, ranked by what, with selection probability | append-only; position derived from the list, never typed in; **nothing writes to it yet** |
+| Outcome events | 0032 | what happened after: replies, supplier actions, company results, relevance verdicts | missing means unknown, never no; no platform credit without the company's confirmation; a relevance verdict is a label only with a reason, via the same `human_decisions` view |
+| First-seen time | 0033 | when a rule candidate was first written | set once, never moved by a re-poll, never back-filled; latency view |
+| Safe to say | 0034 | coarse reports that something looked wrong; no free text, no name by default, a date not a time | **built, switched off** until legally reviewed: `docs/SAFE_TO_SAY.md` |
+
+Wiring the exposure log into the review screens touches existing files and is waiting for permission.
+
 ## Decisions waiting on you
 
-- Start personalising once enough reasoned human decisions exist (not before)?
+- Start personalising once enough reasoned human decisions exist (not before; 4 decisions, 1 with a reason today)?
+- Permission to wire the exposure log into the existing review screens (candidate queue, supply options)?
+- Which parts to build in-house and which to outsource: `docs/PROVIDERS.md`.
+- A lawyer's review of the safe-to-say channel, then switching it on (`SAFE_TO_SAY_ENABLED=1`).
+- Whether to send the drafted question to the UN about Comtrade (a Gmail draft exists; nothing has been sent).
