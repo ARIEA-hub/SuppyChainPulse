@@ -1,6 +1,6 @@
 # 0001. Staged personalisation: public priors first, reasoned labels only, exposure logged
 
-Status: **Proposed**, awaiting your acceptance. Nothing in this record is built.
+Status: **Accepted as written, 2026-11-20.** Rules 1 to 9 and the five tiers are binding. Acceptance builds nothing by itself.
 Date: 2026-11-19. Inputs: `docs/PEAS.md`, `docs/PERSONALISATION_SOURCES.md`.
 
 ## Context
@@ -53,6 +53,11 @@ already exist. Do not start a tier until the one before it is measured.
    (customs broker, attorney) should be consulted. It never suggests anything that depends on misdeclaring
    origin, value or classification, or on avoiding screening or consent. A "workaround" means a lawful
    alternative, never evasion.
+
+9. **Build or outsource: you choose, per part (added 2026-11-20).** Every part may be in-house, bought from
+   a service or product provider, or done another way. Each outside dependency sits behind a small seam,
+   and the choices are recorded in `docs/PROVIDERS.md`. A provider is never wired in, and no data is sent to
+   one, without your yes; an outside model or service must still obey rules 1 to 8.
 
 ### Safe-to-say review (added 2026-11-20)
 
@@ -138,10 +143,14 @@ business** (spec persona A). The agency and developer personas are deferred. Rea
 `docs/PEAS.md`. Everything above is shaped for this person: one company per profile, plain wording, few
 and actionable alerts.
 
-## Still awaiting your decision
+## Decisions (2026-11-20)
 
-1. Accept this staging (the five tiers and the eight rules)?
-2. Approve the three collection records and the first-seen time, which only collect data?
-3. Whether to send the UN a written question on commercial use of Comtrade-derived indicators (I would
-   draft it; I will not send it unasked).
-4. Legal review of the safe-to-say design before any of it is built.
+1. Staging accepted as written, with rule 9 added.
+2. The three collection records and the first-seen time: build (migrations 0030 onward). Collection only; no
+   model reads them. They are built as records and a small library; wiring them into the existing review
+   screens touches existing files and waits for separate permission.
+3. A written question to the UN about commercial use of Comtrade-derived indicators: **drafted as a Gmail
+   draft only, never sent.** Sending is the user's act.
+4. Safe-to-say: **build it, and note it for legal review.** It is built switched off (`SAFE_TO_SAY_ENABLED`
+   unset), because this record's own condition is a lawyer's review before it ships. The claims that need
+   that review are listed in `docs/SAFE_TO_SAY.md`.
