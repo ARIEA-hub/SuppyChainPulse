@@ -209,6 +209,10 @@ describe.skipIf(!hasTestDb)("schema + migration runner", () => {
         "0027_learning_loop.sql",
         "0028_approval_reason.sql",
         "0029_approval_overrides.sql",
+        "0030_company_profiles.sql",
+        "0031_exposure_log.sql",
+        "0032_outcome_events.sql",
+        "0033_first_seen.sql",
       ]);
     });
 
