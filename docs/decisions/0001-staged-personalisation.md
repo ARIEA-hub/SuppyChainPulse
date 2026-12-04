@@ -151,6 +151,9 @@ and actionable alerts.
    screens touches existing files and waits for separate permission.
 3. A written question to the UN about commercial use of Comtrade-derived indicators: **drafted as a Gmail
    draft only, never sent.** Sending is the user's act.
+   *Update 2026-12-03:* sent by the user on 2026-12-01; the UN replied on 2026-12-02 that the application,
+   as described, needs no premium subscription or re-dissemination licence. Scope and unanswered points:
+   `docs/PERSONALISATION_SOURCES.md` section 10.
 4. Safe-to-say: **build it, and note it for legal review.** It is built switched off (`SAFE_TO_SAY_ENABLED`
    unset), because this record's own condition is a lawyer's review before it ships. The claims that need
    that review are listed in `docs/SAFE_TO_SAY.md`.

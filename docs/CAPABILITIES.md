@@ -123,4 +123,4 @@ Wiring the exposure log into the review screens touches existing files and is wa
 - Permission to wire the exposure log into the existing review screens (candidate queue, supply options)?
 - Which parts to build in-house and which to outsource: `docs/PROVIDERS.md`.
 - A lawyer's review of the safe-to-say channel, then switching it on (`SAFE_TO_SAY_ENABLED=1`).
-- Whether to send the drafted question to the UN about Comtrade (a Gmail draft exists; nothing has been sent).
+- Whether to use UN Comtrade data. The UN replied (2026-12-02) that our use, as described, needs no premium subscription or re-dissemination licence; scope and unanswered points: `docs/PERSONALISATION_SOURCES.md` section 10.

@@ -135,3 +135,36 @@ BACI HS17 file verified after download: the archive passes its integrity check a
 2017 to 2024 plus product and country code tables. Columns are `t` year, `i` exporter, `j` importer,
 `k` HS6 product, `v` value in thousand USD, `q` quantity in metric tons (from its own Readme, release date
 22 January 2026). The CEPII item page gives 30 January 2026 as the last update; both are January 2026.
+
+## 10. UN Comtrade's written reply (2026-12-02)
+
+The question was sent to comtrade@un.org on 2026-12-01. The reply, from the same address, says:
+"As described below, your application would not require a premium subscription or license for
+re-dissemination." It points to https://uncomtrade.org/docs/re-dissemination-of-data/.
+
+**It covers the application as we described it:** Comtrade data used internally to compute indicators
+that rank alerts; paying customers see ranked alerts and possibly a derived indicator or a small chart;
+they receive no Comtrade records, and neither the data nor a download of it is offered. If any of that
+changes, ask again.
+
+| We asked | Answer (reply, plus the linked page, read 2026-12-04) |
+|---|---|
+| 1. Is internal use to compute derived indicators permitted? | Yes: the page lists research, analysis, processing, modelling and AI as internal use. |
+| 2. Does showing derived indicators to paying customers need permission or a fee? | The reply: no premium subscription or re-dissemination licence, as described. The page: a subscription service counts as commercial; genuinely new indicators are substantial transformation with no distribution fee, and a paid report of indicators built from over 100,000 records may carry a limited amount of original data. |
+| 3. What attribution wording is required? | "Source: UN Comtrade". |
+| 4. Do the same terms apply through CEPII BACI? | Not answered by either. BACI's own licence (Etalab 2.0) was read; attribute both. |
+
+**Rules to keep the product inside this** (our reading of the page, not legal advice):
+
+- Show derived indicators. Any original Comtrade values stay limited: a few tables or charts.
+- No download, export, API or streaming of Comtrade records. A commercial API gets no small-data exemption.
+- Reformatting, renaming, sorting, filtering, pivoting or rounding is not transformation.
+- Showing original records beyond that in a paid product: either the database holds under 100,000
+  original records in total (all stored, not only shown), or arrange a licence (subscriptions@un.org).
+- Print "Source: UN Comtrade" wherever an indicator or chart built on it appears.
+- Bulk download needs a premium subscription (an access limit, separate from the licence).
+
+The page is not consistent with itself: some passages say any charged access or for-profit analytics
+application needs a distribution licence (one example names a premium institutional subscription),
+others say transformed data and limited publication need none. The written reply on our own
+description is what we rely on. Keep that email.

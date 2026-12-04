@@ -28,7 +28,7 @@ I build or swap the adapter. Nothing here is switched on by being listed.
 | Company profile capture | in-house form and table | a CRM, or a business-data enrichment provider | enrichment sends company names to a third party; in-house keeps data with you | _not chosen_ |
 | Exposure and outcome logging | in-house tables (append-only) | a product-analytics or event-tracking service | outsourced tracking sends what reviewers see to a third party | _not chosen_ |
 | Ranking and relevance model | in-house, simple and inspectable first | a hosted recommender or an LLM service | an outside model must still obey: only reasoned human labels, hard constraints as filters after ranking, explainable results | _not chosen_ |
-| Trade-relatedness priors | CEPII BACI (Etalab 2.0 licence, commercial reuse with attribution) | UN Comtrade (a written permission question is drafted, not sent) | licence terms, see `docs/PERSONALISATION_SOURCES.md` | _not chosen_ |
+| Trade-relatedness priors | CEPII BACI (Etalab 2.0 licence, commercial reuse with attribution) | UN Comtrade (UN replied 2026-12-02: no subscription or re-dissemination licence needed for the use as described) | licence terms, see `docs/PERSONALISATION_SOURCES.md` | _not chosen_ |
 | Safe-to-say channel | in-house, off by default, awaiting legal review | a specialist whistleblowing or ethics-line provider | such providers carry their own confidentiality and legal-process commitments, which a lawyer should compare with the in-house design | _not chosen_ |
 | Legal review | a lawyer you appoint | n/a | required before the safe-to-say channel is switched on | _not chosen_ |
 
