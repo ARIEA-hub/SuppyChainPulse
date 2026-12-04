@@ -27,6 +27,12 @@ Tools: `npm run research -- --brief=<id> | --verify=<id> | --sources | --search=
 
 Known limits, stated plainly:
 
+- Checked live on 2026-12-04: both stored Federal Register documents came back verified (title,
+  publication date, effective date), EUR-Lex returned Regulation (EU) 2023/956, and an invented number
+  was "not found" at each register.
+- For EU acts the date we store and query is the act's own **document date**, not the Official Journal
+  publication date. An EU rule entered by hand with the publication date would wrongly come back "not
+  found" (seen live: 2023-05-10 finds the act above, 2023-05-16 does not).
 - Register re-check exists for the Federal Register and EUR-Lex only. Indian and US-state sources are
   entered by hand and report `unverified`, not `verified`.
 - Credibility needs 5 re-checks before "track record" says anything. Until then it says "no evidence".
@@ -89,7 +95,8 @@ fixing the instance. Real mistakes from this project:
 
 - **Mistake log** (`mistake_log`): each entry needs a reason, a countermeasure and a guard. No guard
   means it shows as *open*; closing it means naming the test or check. Never deleted; a closed entry
-  is final. This session's own mistakes are in it, one still open.
+  is final. This session's own mistakes are in it, one still shown open. Its guard now exists
+  (`tests/meta/no-swallowed-errors.test.ts`); the entry is left as it is until you close it.
 - **Label rule** (`human_decisions` view): only a decision a person made, **with a written reason**,
   is a label. The system's automatic promotions are not. This stops personalisation being trained on
   its own output.

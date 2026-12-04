@@ -112,12 +112,12 @@ classification), **small data** (4 human decisions today, only 1 with a written 
 | Pollers for Federal Register and EUR-Lex; PortWatch loader; OFAC loader | built |
 | Bounce and complaint webhooks (SES, Postmark, Resend) | built |
 | Operator decisions with reasons (candidate review, approval, withholding, overrides) | built |
-| Register re-check (claim verification) | built, never run live |
+| Register re-check (claim verification) | built; both registers answered live on 2026-12-04 |
 | Heartbeats of scheduled jobs | built |
 | **Replies, bids, supplier responses** | **missing** |
-| **A safe place to say "something went wrong or looks wrong"** (see the ADR, safe-to-say section) | **missing** |
-| **What a reviewer was shown, in what order** | **missing** |
-| **Company traits** (products imported, origin countries, role) | **missing** |
+| A safe place to say "something went wrong or looks wrong" (see the ADR, safe-to-say section) | built, switched off pending legal review |
+| **What a reviewer was shown, in what order** | record built (0031); **nothing writes to it yet** |
+| **Company traits** (products imported, origin countries, role) | record and library built (0030); **no screen collects them yet** |
 
 ## What to collect, set accordingly
 

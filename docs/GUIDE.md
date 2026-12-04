@@ -982,6 +982,13 @@ Stated plainly, because a guide that implies completeness is misleading.
 
 ## 11. Operational cautions
 
+- **Docker Desktop closes with "The file cannot be accessed by the system" on a `.sock` file.** Stale
+  socket files are left after an unclean shutdown. Quit every Docker process, rename the folder named
+  in the error (seen: `%LOCALAPPDATA%\Docker\run` and `%LOCALAPPDATA%\docker-secrets-engine`),
+  create it again empty, and start Docker Desktop. Renaming keeps the old files.
+- **The compose `web` and worker containers run the image as last built.** After pulling or
+  committing changes, `docker compose --profile app up -d --build`; until then new pages return 404.
+- **`tests/meta/no-swallowed-errors.test.ts` fails any test that throws an error away.**
 - **Re-seeding the demo writes synthetic vectors.** Run `npm run embeddings:reembed` afterwards or
   the matcher correctly finds nothing.
 - **`tests/db/schema.integration.test.ts` hardcodes the migration list and the geography columns.**
