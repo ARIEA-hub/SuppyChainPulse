@@ -116,7 +116,7 @@ classification), **small data** (4 human decisions today, only 1 with a written 
 | Heartbeats of scheduled jobs | built |
 | **Replies, bids, supplier responses** | **missing** |
 | A safe place to say "something went wrong or looks wrong" (see the ADR, safe-to-say section) | built, switched off pending legal review |
-| **What a reviewer was shown, in what order** | record built (0031); **nothing writes to it yet** |
+| **What a reviewer was shown, in what order** | built (0031): candidate queue and supplier list; nothing reads it yet |
 | **Company traits** (products imported, origin countries, role) | record and library built (0030); **no screen collects them yet** |
 
 ## What to collect, set accordingly

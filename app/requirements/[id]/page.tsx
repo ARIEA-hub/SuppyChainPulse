@@ -11,7 +11,9 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 import { can, loadAuthConfig, readSession, SESSION_COOKIE } from "@/lib/auth/session";
+import { recordSupplyOptions } from "@/lib/collect/surfaces";
 import { getPool } from "@/lib/db/pool";
 import { getRequirement, type SupplyOption } from "@/lib/suppliers/requirements";
 
@@ -135,6 +137,13 @@ export default async function RequirementPage({
 
   const requirement = await getRequirement(getPool(), id);
   if (requirement === null) notFound();
+
+  // Record what a signed-in profile was shown, in the order shown (migration 0031). After the
+  // response, so it never delays the page; a failure to record is logged and nothing else.
+  if (session.ok && requirement.options.length > 0) {
+    const viewer = session.operator.name;
+    after(() => recordSupplyOptions(getPool(), requirement.options, viewer));
+  }
 
   const done = typeof query.done === "string" ? query.done : null;
   const error = typeof query.error === "string" ? query.error : null;
@@ -264,6 +273,7 @@ export default async function RequirementPage({
         Nothing here is sent. An approved intimation is queued for a sender that does not exist yet. Where a
         counterparty is linked to a screened contractor the database refuses approval without a current clear
         result; a supplier with no such link is not screened at all, so approving one is your judgement alone.
+        {session.ok && " The order of suppliers shown to your profile is recorded."}
       </footer>
     </div>
   );

@@ -1,5 +1,5 @@
 /**
- * Recording what was shown (migration 0031). Collection only; nothing calls this yet.
+ * Recording what was shown (migration 0031). Collection only; called from `lib/collect/surfaces.ts`.
  *
  * `logExposure` takes a whole ranked list so position and list size are derived from the order,
  * never typed in by a caller who could get them wrong.

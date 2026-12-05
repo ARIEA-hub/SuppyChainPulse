@@ -129,6 +129,40 @@ const cellarSchema = z.object({
 const SAFE_CELEX = /^[0-9A-Z]{5,20}$/;
 const SAFE_DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 
+/** How far before the entered date to look for an act's document date. */
+export const EU_DATE_WINDOW_DAYS = 60;
+
+const daysBefore = (date: string, days: number): string => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+
+/** One CELLAR question. `dateFilter` is built only from values already checked against SAFE_DATE. */
+async function queryCellar(ref: RegisterRef, fetcher: Fetcher, dateFilter: string): Promise<z.infer<typeof cellarSchema>["results"]["bindings"]> {
+  const query = `
+PREFIX cdm: <http://publications.europa.eu/ontology/cdm#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT DISTINCT ?date ?eif ?title WHERE {
+  ?work cdm:resource_legal_id_celex ?c .
+  ?work cdm:work_date_document ?date .
+  FILTER(${dateFilter})
+  FILTER(STR(?c) = "${ref.documentNumber}")
+  OPTIONAL { ?work cdm:resource_legal_date_entry-into-force ?eif }
+  ?e cdm:expression_belongs_to_work ?work .
+  ?e cdm:expression_uses_language <http://publications.europa.eu/resource/authority/language/ENG> .
+  ?e cdm:expression_title ?title .
+}`.trim();
+
+  const url = `${ref.apiBase ?? CELLAR_SPARQL}?${new URLSearchParams({ query, format: "application/sparql-results+json" }).toString()}`;
+  const response = await fetcher(url).catch(asUnavailable("CELLAR request failed"));
+  if (!response.ok) throw new RegisterUnavailable(`CELLAR returned ${response.status}`);
+
+  try {
+    return cellarSchema.parse(JSON.parse(await response.text())).results.bindings;
+  } catch (cause) {
+    throw new RegisterUnavailable(
+      `CELLAR returned a payload this code does not understand: ${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+  }
+}
+
 async function lookupEurLex(ref: RegisterRef, fetcher: Fetcher): Promise<RegisterRecord> {
   if (ref.publishedOn === null || !SAFE_DATE.test(ref.publishedOn)) {
     // Without the date the query would scan every work in the repository. Refusing is honest;
@@ -141,31 +175,16 @@ async function lookupEurLex(ref: RegisterRef, fetcher: Fetcher): Promise<Registe
     throw new RegisterUnavailable(`"${ref.documentNumber}" is not a CELEX number, so it cannot be looked up.`);
   }
 
-  const query = `
-PREFIX cdm: <http://publications.europa.eu/ontology/cdm#>
-PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
-SELECT DISTINCT ?date ?eif ?title WHERE {
-  ?work cdm:resource_legal_id_celex ?c .
-  ?work cdm:work_date_document ?date .
-  FILTER(?date = "${ref.publishedOn}"^^xsd:date)
-  FILTER(STR(?c) = "${ref.documentNumber}")
-  OPTIONAL { ?work cdm:resource_legal_date_entry-into-force ?eif }
-  ?e cdm:expression_belongs_to_work ?work .
-  ?e cdm:expression_uses_language <http://publications.europa.eu/resource/authority/language/ENG> .
-  ?e cdm:expression_title ?title .
-}`.trim();
+  let rows = await queryCellar(ref, fetcher, `?date = "${ref.publishedOn}"^^xsd:date`);
 
-  const url = `${ref.apiBase ?? CELLAR_SPARQL}?${new URLSearchParams({ query, format: "application/sparql-results+json" }).toString()}`;
-  const response = await fetcher(url).catch(asUnavailable("CELLAR request failed"));
-  if (!response.ok) throw new RegisterUnavailable(`CELLAR returned ${response.status}`);
-
-  let rows: z.infer<typeof cellarSchema>["results"]["bindings"];
-  try {
-    rows = cellarSchema.parse(JSON.parse(await response.text())).results.bindings;
-  } catch (cause) {
-    throw new RegisterUnavailable(
-      `CELLAR returned a payload this code does not understand: ${cause instanceof Error ? cause.message : String(cause)}`,
-    );
+  // CELLAR dates an act by the day it was signed. The Official Journal prints it days or weeks later,
+  // and that later date is the one a person is likely to type. So before answering "not found", look
+  // at the weeks before the entered date. A hit comes back with the register's own date, so the
+  // difference is shown rather than hidden. If this second question fails, the lookup is unavailable:
+  // having asked only half of it is not an answer.
+  if (rows.length === 0) {
+    const from = daysBefore(ref.publishedOn, EU_DATE_WINDOW_DAYS);
+    rows = await queryCellar(ref, fetcher, `?date >= "${from}"^^xsd:date && ?date < "${ref.publishedOn}"^^xsd:date`);
   }
 
   if (rows.length === 0) {

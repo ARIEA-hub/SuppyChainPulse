@@ -190,6 +190,39 @@ describe("register lookups", () => {
     await expect(lookup({ sourceCode: "EU_EURLEX", documentNumber: "32024R1689", publishedOn: null, apiBase: null })).rejects.toBeInstanceOf(RegisterUnavailable);
     await expect(lookup({ sourceCode: "EU_EURLEX", documentNumber: '1") } # x', publishedOn: "2024-07-12", apiBase: null })).rejects.toBeInstanceOf(RegisterUnavailable);
   });
+  const eu = { sourceCode: "EU_EURLEX", documentNumber: "32023R0956", publishedOn: "2023-05-16", apiBase: null };
+  const rows = (date?: string) => JSON.stringify({ results: { bindings: date ? [{ date: { value: date }, title: { value: "Act" } }] : [] } });
+  /** Answers each CELLAR question in turn and keeps the queries that were asked. */
+  const cellar = (...answers: Array<[number, string]>) => {
+    const asked: string[] = [];
+    const fetcher = async (url: string) => {
+      asked.push(new URL(url).searchParams.get("query") ?? "");
+      const [status, body] = answers[asked.length - 1];
+      return new Response(body, { status });
+    };
+    return { asked, lookup: createRegisterLookup({ fetcher }) };
+  };
+
+  it("asks once when the EU act is found on the entered date", async () => {
+    const { asked, lookup } = cellar([200, rows("2023-05-16")]);
+    expect(await lookup(eu)).toMatchObject({ found: true, publishedOn: "2023-05-16" });
+    expect(asked).toHaveLength(1);
+  });
+  it("finds an EU act dated shortly before the entered date, and reports the register's date", async () => {
+    const { asked, lookup } = cellar([200, rows()], [200, rows("2023-05-10")]);
+    expect(await lookup(eu)).toMatchObject({ found: true, publishedOn: "2023-05-10" });
+    expect(asked[1]).toContain('?date >= "2023-03-17"^^xsd:date && ?date < "2023-05-16"^^xsd:date');
+  });
+  it("says an EU act is not found only after both questions came back empty", async () => {
+    const { asked, lookup } = cellar([200, rows()], [200, rows()]);
+    expect((await lookup(eu)).found).toBe(false);
+    expect(asked).toHaveLength(2);
+  });
+  it("is unavailable, not 'not found', when the second EU question fails", async () => {
+    const { lookup } = cellar([200, rows()], [503, ""]);
+    await expect(lookup(eu)).rejects.toBeInstanceOf(RegisterUnavailable);
+  });
+
   it("has no adapter for hand-entered sources and says so", async () => {
     await expect(createRegisterLookup()({ ...ref, sourceCode: "IN_EGAZETTE" })).rejects.toThrow(/No re-check is built/);
   });

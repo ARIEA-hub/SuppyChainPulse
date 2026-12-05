@@ -30,9 +30,10 @@ Known limits, stated plainly:
 - Checked live on 2026-12-04: both stored Federal Register documents came back verified (title,
   publication date, effective date), EUR-Lex returned Regulation (EU) 2023/956, and an invented number
   was "not found" at each register.
-- For EU acts the date we store and query is the act's own **document date**, not the Official Journal
-  publication date. An EU rule entered by hand with the publication date would wrongly come back "not
-  found" (seen live: 2023-05-10 finds the act above, 2023-05-16 does not).
+- For EU acts the date we store is the act's own **document date**, not the Official Journal
+  publication date. If the entered date finds nothing, the check also looks at the 60 days before it
+  and shows the register's date, so a publication date typed by hand shows as a date difference, not
+  as "not found" (checked live on the act above).
 - Register re-check exists for the Federal Register and EUR-Lex only. Indian and US-state sources are
   entered by hand and report `unverified`, not `verified`.
 - Credibility needs 5 re-checks before "track record" says anything. Until then it says "no evidence".
@@ -117,17 +118,18 @@ owner-operated industrial or trades business. Build or outsource is your choice 
 | Record | Migration | What it holds | Rules made structural |
 |---|---|---|---|
 | Company profiles | 0030 | what a company says about itself, in categories, with the purpose it was collected for | versioned; no purpose, no profile; erasable (business data about named parties) |
-| Exposure log | 0031 | what a reviewer was shown, in what position, ranked by what, with selection probability | append-only; position derived from the list, never typed in; **nothing writes to it yet** |
+| Exposure log | 0031 | what a reviewer was shown, in what position, ranked by what, with selection probability | append-only; position derived from the list, never typed in; written by the candidate queue (`--pending`) and a requirement's supplier list (signed-in profiles) |
 | Outcome events | 0032 | what happened after: replies, supplier actions, company results, relevance verdicts | missing means unknown, never no; no platform credit without the company's confirmation; a relevance verdict is a label only with a reason, via the same `human_decisions` view |
 | First-seen time | 0033 | when a rule candidate was first written | set once, never moved by a re-poll, never back-filled; latency view |
 | Safe to say | 0034 | coarse reports that something looked wrong; no free text, no name by default, a date not a time | **built, switched off** until legally reviewed: `docs/SAFE_TO_SAY.md` |
 
-Wiring the exposure log into the review screens touches existing files and is waiting for permission.
+Nothing reads the exposure log yet. If a row cannot be written, a warning is logged and the review
+carries on. `npm run regulatory -- --pending --by="<you>"` records who saw the queue; without `--by`
+the viewer is "cli".
 
 ## Decisions waiting on you
 
 - Start personalising once enough reasoned human decisions exist (not before; 4 decisions, 1 with a reason today)?
-- Permission to wire the exposure log into the existing review screens (candidate queue, supply options)?
 - Which parts to build in-house and which to outsource: `docs/PROVIDERS.md`.
 - A lawyer's review of the safe-to-say channel, then switching it on (`SAFE_TO_SAY_ENABLED=1`).
 - Whether to use UN Comtrade data. The UN replied (2026-12-02) that our use, as described, needs no premium subscription or re-dissemination licence; scope and unanswered points: `docs/PERSONALISATION_SOURCES.md` section 10.

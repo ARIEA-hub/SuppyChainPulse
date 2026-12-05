@@ -5,7 +5,7 @@
  *   npm run regulatory -- --sources                        # what is registered, and on what terms
  *   npm run regulatory -- --poll                           # fetch new final rules into the queue
  *   npm run regulatory -- --poll --since=2026-10-01 --limit=50
- *   npm run regulatory -- --pending                        # the queue, with suggested trades
+ *   npm run regulatory -- --pending [--by="Amit"]           # the queue, with suggested trades; records what was shown
  *   npm run regulatory -- --show=<candidate id>            # one document in full
  *   npm run regulatory -- --promote=<id> --trades=hvac,plumbing --by="Amit"
  *   npm run regulatory -- --promote=<id> --trades=hvac --enforcement=2027-06-30 --by="Amit"
@@ -27,6 +27,7 @@
  * provider. `--fake` uses the synthetic provider for an offline smoke test; its vectors are
  * meaningless and a policy embedded that way will not match sensibly.
  */
+import { recordCandidateQueue } from "@/lib/collect/surfaces";
 import { closePool, getPool } from "@/lib/db/pool";
 import { createDefaultEmbeddingProvider, loadEmbeddingConfig } from "@/lib/embeddings/provider";
 import { createSyntheticEmbeddingProvider } from "@/lib/embeddings/synthetic";
@@ -279,6 +280,8 @@ ${result.considered} candidate(s) considered: ${result.promoted} ` +
     }
     console.log('\nPromote: --promote=<id> --trades=<slug,slug> --by="<you>"');
     console.log('Dismiss: --dismiss=<id> --by="<you>" --note="<why>"\n');
+    // What was shown, in the order shown (migration 0031). Pass --by="<you>" to record who saw it.
+    await recordCandidateQueue(pool, pending, flag("by")?.trim() || "cli", { outOfScopeHidden: reviewableOnly });
     return;
   }
 
