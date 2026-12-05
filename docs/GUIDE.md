@@ -62,7 +62,9 @@ Everything is read at run time; the container image holds no secrets. Copy `.env
 | `/requirements/[id]` | ranked supply options, the gaps, and the drafted intimations |
 | `/network` | map of facilities, counterparties, contractors, ports |
 | `/command` | procurement and logistics dashboard |
-| `/login` | operator sign-in |
+| `/safe-to-say` | switched off until legally reviewed |
+| `/data` | port-flow series, quality and findings |
+| `/login` | operator sign-in; with `REQUIRE_SIGN_IN=1` (production) needed to read anything |
 | `/api/health` | liveness and database readiness |
 
 ---
@@ -104,7 +106,8 @@ no sanctions list means nobody is cleared; no operator token means the console i
 - An attacker holding **both** the database and the application key. Keep the key in a secrets
   manager, not beside the data.
 - A compromised operator session. Sessions last 12 hours, are `httpOnly` and `sameSite=strict`.
-- Anything at the infrastructure layer: there is no IaC, no secrets manager and no observability yet.
+- Anything at the infrastructure layer beyond the one-server stack in `docs/DEPLOYMENT.md`: no managed
+  secrets service, off-site backups or alerting.
 
 ### Operator sessions
 
@@ -305,7 +308,7 @@ the heartbeat is what the freshness check reads.
 **Adding a check is adding one entry** to `HEALTH_CHECKS` in `lib/operations/health.ts` — an `id`, a
 `label`, an `evaluate` that reads whatever it reads, and a `describe` that words the result three
 ways. The snapshot, the readouts, `ops:health` and the shared-severity tests all iterate that list.
-A backup-age check is the one already anticipated; it is deliberately not built.
+The backup-age check lives in the production stack instead, as the backup service's health (`docs/DEPLOYMENT.md`).
 
 Settings, all optional: `HEALTH_SOURCE_STALE_DAYS`, `HEALTH_STUCK_DELIVERY_MINUTES`,
 `HEALTH_COMPLAINT_WINDOW_DAYS`, `HEALTH_BOUNCE_ATTENTION_PERCENT`, `HEALTH_BOUNCE_LIMIT_PERCENT`.
@@ -946,19 +949,20 @@ Stated plainly, because a guide that implies completeness is misleading.
   jobs); sending is a command somebody runs. That is deliberate while the consent and bounce loops
   are young, and it means an approved intimation waits until a person runs it. The scheduler's only
   mail-related job is a report that sends nothing.
-- **The scheduler worker has been run natively, not in a container.** The `worker-scheduler` compose
-  service is validated (`docker compose --profile app config`) but the image has not been rebuilt
-  with it, so `docker compose --profile app up -d --build` is still to be done by whoever deploys.
+- **Nothing is deployed anywhere yet.** `docs/DEPLOYMENT.md` describes a one-server production stack;
+  choosing a host and running it there is the operator's step.
 - **Suppliers are never screened unless linked to a contractor.** The approval trigger refuses an
   intimation for a counterparty whose linked contractor has no current clear screening result, but a
   supplier with no such link is not screened at all. Approving one is a human judgement with no gate
   behind it — see §3.
-- **No infrastructure as code, secrets manager or observability.** Credentials sit in `.env`.
+- **No multi-server setup, managed secrets, off-site backups or alerting.** The production stack keeps
+  secrets in one restricted file and backups on the same server.
 - **Personas 1–3** (mobile alert feed, Kanban studio, API/webhook portal) are advertised on the
   landing page and do not exist.
 - **Hazard zones and lane geometry are empty.** Lanes therefore report as `unassessed` — which the
   system is careful to distinguish from safe.
-- **Nothing is ever `verified`** against an issuing register.
+- **Register re-checks cover the Federal Register and EUR-Lex only.** Rules from other sources report
+  `unverified`.
 - **Two sources poll, one of them unattended.** The US Federal Register (with automatic promotion)
   and EUR-Lex, whose acts are triaged by directory code but always promoted by a person — no
   EU-side trade map exists. India and the US states publish nothing machine-readable, so rules from

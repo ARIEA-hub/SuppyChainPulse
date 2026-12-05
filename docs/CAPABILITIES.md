@@ -127,9 +127,18 @@ Nothing reads the exposure log yet. If a row cannot be written, a warning is log
 carries on. `npm run regulatory -- --pending --by="<you>"` records who saw the queue; without `--by`
 the viewer is "cli".
 
+## Deployment (built and tried on one machine; not deployed anywhere)
+
+`docs/DEPLOYMENT.md`: a one-server production stack (`docker-compose.prod.yml`) with HTTPS as the only
+exposed service, a preflight check that refuses weak settings, sign-in required to read any page
+(`REQUIRE_SIGN_IN=1`), and daily database backups with a staleness health check and a restore script.
+Not covered: off-site backup copies, alerting, managed secrets, more than one server.
+
 ## Decisions waiting on you
 
+- A server and host name to deploy to, where off-site backup copies go, and a monitoring service.
+
 - Start personalising once enough reasoned human decisions exist (not before; 4 decisions, 1 with a reason today)?
-- Which parts to build in-house and which to outsource: `docs/PROVIDERS.md`.
+- Provider choices still open (email, hosting, monitoring, off-site backups): `docs/PROVIDERS.md`.
 - A lawyer's review of the safe-to-say channel, then switching it on (`SAFE_TO_SAY_ENABLED=1`).
 - Whether to use UN Comtrade data. The UN replied (2026-12-02) that our use, as described, needs no premium subscription or re-dissemination licence; scope and unanswered points: `docs/PERSONALISATION_SOURCES.md` section 10.

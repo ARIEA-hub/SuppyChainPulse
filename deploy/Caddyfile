@@ -1,0 +1,18 @@
+# The only service with a published port. Gets and renews the certificate for DOMAIN itself.
+# With DOMAIN=localhost it issues a local certificate, which a browser will warn about.
+{$DOMAIN} {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-X-Powered-By
+	}
+	reverse_proxy web:3000 {
+		# The application builds some redirects from the address it listens on, which a browser
+		# cannot reach. Make those relative, so they stay on the public host name.
+		header_down Location "^https?://0\.0\.0\.0:3000" ""
+	}
+}

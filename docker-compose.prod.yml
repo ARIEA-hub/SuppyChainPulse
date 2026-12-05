@@ -1,0 +1,189 @@
+# Production stack for one server. Separate from docker-compose.yml on purpose: that file is for
+# development, with a known database password and open ports.
+#
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# Differences that matter: only the proxy publishes ports; every secret comes from .env.production;
+# nothing starts until the preflight check passes; sign-in is required to read any page; the database
+# is backed up daily. See docs/DEPLOYMENT.md.
+name: supplychainpulse-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app-environment: &app-environment
+  DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}@postgres:5432/supplychainpulse
+  REDIS_URL: redis://redis:6379/0
+  ROUTING_SERVICE_URL: http://routing:8000
+  REQUIRE_SIGN_IN: "1"
+  EMAIL_OUTBOX_DIR: /app/outbox
+
+x-worker: &worker
+  build:
+    context: .
+    target: worker
+  image: supplychainpulse/app:prod
+  env_file: [.env.production]
+  environment: *app-environment
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+  logging: *logging
+
+services:
+  postgres:
+    image: timescale/timescaledb-ha:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}
+      POSTGRES_DB: supplychainpulse
+    volumes:
+      - pgdata:/home/postgres/pgdata
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d supplychainpulse"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    # Queued jobs survive a restart, and are never evicted to make room.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  routing:
+    build: ./services/routing
+    image: supplychainpulse/routing:prod
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}@postgres:5432/supplychainpulse
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  # Refuses to let the stack start on a weak or incomplete configuration.
+  preflight:
+    build:
+      context: .
+      target: worker
+    image: supplychainpulse/app:prod
+    command: ["npx", "tsx", "scripts/preflight.ts"]
+    env_file: [.env.production]
+    restart: "no"
+    logging: *logging
+
+  migrate:
+    <<: *worker
+    command: ["npx", "tsx", "scripts/migrate.ts"]
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    build:
+      context: .
+      target: web
+    image: supplychainpulse/web:prod
+    env_file: [.env.production]
+    environment: *app-environment
+    expose: ["3000"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+  # This worker cannot start without an embeddings key. Rather than crash and restart for ever, it
+  # says so once and waits; add the key and run `up -d` again.
+  worker-ingestion:
+    <<: *worker
+    command:
+      - /bin/sh
+      - -c
+      - |
+        if [ -z "$$OPENAI_API_KEY" ]; then
+          echo "[warn] signal ingestion is idle: OPENAI_API_KEY is not set"
+          exec sleep 2147483647
+        fi
+        exec npx tsx workers/signal-ingestion.worker.ts
+
+  worker-pipeline:
+    <<: *worker
+    command: ["npx", "tsx", "workers/signal-pipeline.worker.ts"]
+
+  worker-scheduler:
+    <<: *worker
+    command: ["npx", "tsx", "workers/scheduler.worker.ts"]
+
+  backup:
+    image: timescale/timescaledb-ha:pg16
+    user: root
+    entrypoint: ["/bin/sh", "/deploy/backup.sh"]
+    command: ["loop"]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}
+      PGDATABASE: supplychainpulse
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./deploy:/deploy:ro
+      - backups:/backups
+    # Unhealthy means there is no backup from the last 26 hours.
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/deploy/backup.sh", "check"]
+      interval: 5m
+      timeout: 30s
+      start_period: 5m
+      retries: 1
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    logging: *logging
+
+  proxy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env.production}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  pgdata:
+  redisdata:
+  backups:
+  caddydata:
+  caddyconfig:
