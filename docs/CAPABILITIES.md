@@ -89,6 +89,9 @@ fixing the instance. Real mistakes from this project:
 | "Within 23 weeks" went wrong once approved weeks later | Relative wording computed at drafting time | `stale` status detects it before sending | `claims.test.ts` stale case; root-cause fix made: drafts now quote "by YYYY-MM-DD", which does not age. Old drafts are still read and still report stale |
 | Two Redis tests timed out | Stale containers on the same Redis db | Test Redis db 3 | Documented in GUIDE §11 |
 | Regex mangled by shell heredocs | Tool layer rewrites backslashes | Write code with the file tools; scan for control characters | Noted in project memory |
+| An EU rule entered with its Official Journal date came back "not found" | The register matches the act's own document date, which is earlier | Look 60 days back and report the register's own date; "not found" only after both queries are empty | `tests/research/claims.test.ts` |
+| Pages could be read by anyone who reached the server | Each page treated "no session" as read-only, fine on a laptop, wrong on a network | One gate in front of every route when `REQUIRE_SIGN_IN=1`, listing what is open | `tests/auth/gate.test.ts` |
+| After sign-in behind the HTTPS proxy, the browser was sent to `0.0.0.0:3000` | Redirects are built from the listen address | The proxy rewrites them to relative paths (`deploy/Caddyfile`) | None yet (found by running the stack); entry left open |
 
 ## The learning loop (built: collection and readiness; personalisation deliberately not yet)
 
