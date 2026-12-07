@@ -18,7 +18,10 @@ import {
   sessionCookieOptions,
   SESSION_COOKIE,
 } from "@/lib/auth/session";
+import { clientKey, createThrottle } from "@/lib/auth/throttle";
 import { consoleLogger } from "@/lib/logger";
+
+const throttle = createThrottle();
 
 function back(request: Request, path: string): NextResponse {
   return NextResponse.redirect(new URL(path, request.url), { status: 303 });
@@ -39,10 +42,17 @@ export async function POST(request: Request): Promise<NextResponse> {
     return back(request, "/login?error=unconfigured");
   }
 
+  const key = clientKey(request.headers);
+  if (throttle.retryAfterSeconds(key) > 0) {
+    consoleLogger.warn("Operator sign-in refused: too many failed attempts");
+    return back(request, "/login?error=slow-down");
+  }
+
   const token = String(form.get("token") ?? "");
   const operator = operatorForToken(config, token);
 
   if (operator === null) {
+    throttle.recordFailure(key);
     consoleLogger.warn("Operator sign-in rejected");
     return back(request, "/login?error=rejected");
   }

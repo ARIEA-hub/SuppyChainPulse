@@ -12,6 +12,7 @@ export const metadata = { title: "Sign in · SupplyChainPulse" };
 
 const MESSAGE: Record<string, string> = {
   rejected: "That token was not accepted.",
+  "slow-down": "Too many failed attempts from this address. Wait a few minutes and try again.",
   unconfigured:
     "Operator access is not configured on this deployment, so there is nothing to sign in to. Set OPERATOR_TOKENS and OPERATOR_SESSION_SECRET.",
 };

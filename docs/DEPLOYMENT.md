@@ -78,8 +78,9 @@ Secrets are kept in one file readable by the administrator. Moving them to a man
 is a provider choice (`docs/PROVIDERS.md`); the application reads only environment variables, so no
 code changes.
 
-There is no sign-in rate limit. Generated tokens are 256-bit random values, which makes guessing
-impractical; do not replace them with passwords a person would choose.
+Sign-in is limited to 8 failed attempts per client address per 15 minutes (kept in memory, so a
+restart resets it; one web container assumed). Generated tokens are 256-bit random values, which
+makes guessing impractical; do not replace them with passwords a person would choose.
 
 ## Backups
 
