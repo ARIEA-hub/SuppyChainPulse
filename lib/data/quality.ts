@@ -81,23 +81,29 @@ export function assessQuality(points: readonly Point[], asOf: string): QualityRe
   const negativeDays = values.filter((point) => point.value < 0).length;
   const zeroDays = values.filter((point) => point.value === 0).length;
 
+  // A run is consecutive calendar days. A missing day breaks it: two zeros with a gap between them
+  // are not three days at zero, and the gap is reported separately.
   let longestZeroRun = 0;
   let current = 0;
+  let previousDate: string | null = null;
   for (const point of sorted) {
-    current = point.value === 0 ? current + 1 : 0;
+    const adjacent = previousDate !== null && daysBetween(previousDate, point.date) === 1;
+    current = point.value === 0 ? (adjacent ? current + 1 : 1) : 0;
     longestZeroRun = Math.max(longestZeroRun, current);
+    previousDate = point.date;
   }
 
   const centre = median(values.map((point) => point.value));
   const spread = mad(values.map((point) => point.value));
-  const outliers: Outlier[] =
+  const allOutliers: Outlier[] =
     centre === null || spread === null || spread === 0
       ? []
       : values
           .map((point) => ({ date: point.date, value: point.value, score: (point.value - centre) / spread }))
           .filter((entry) => Math.abs(entry.score) >= OUTLIER_SCORE)
-          .sort((a, b) => Math.abs(b.score) - Math.abs(a.score))
-          .slice(0, MAX_REPORTED_OUTLIERS);
+          .sort((a, b) => Math.abs(b.score) - Math.abs(a.score));
+  // The list shown is capped; the count in the message is not.
+  const outliers = allOutliers.slice(0, MAX_REPORTED_OUTLIERS);
 
   const lagDays = daysBetween(to, asOf);
 
@@ -110,7 +116,7 @@ export function assessQuality(points: readonly Point[], asOf: string): QualityRe
   if (emptyDays > 0) issues.push(`${emptyDays} day(s) are present with no value.`);
   if (negativeDays > 0) issues.push(`${negativeDays} day(s) are negative, which a count or tonnage cannot be.`);
   if (longestZeroRun >= 3) issues.push(`The series sits at zero for ${longestZeroRun} days in a row: a real closure, or a feed that stopped reporting. The data cannot tell which.`);
-  if (outliers.length > 0) issues.push(`${outliers.length} day(s) are extreme (${OUTLIER_SCORE}+ robust deviations from typical), the largest on ${outliers[0].date}. They are kept, not removed.`);
+  if (outliers.length > 0) issues.push(`${allOutliers.length} day(s) are extreme (${OUTLIER_SCORE}+ robust deviations from typical), the largest on ${outliers[0].date}. They are kept, not removed.`);
   if (lagDays > 14) issues.push(`The latest observation is ${lagDays} days old (${to}). Nothing newer has been loaded.`);
 
   const verdict: QualityReport["verdict"] =

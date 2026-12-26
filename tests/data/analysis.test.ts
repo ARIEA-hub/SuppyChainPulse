@@ -137,3 +137,29 @@ describe("charts", () => {
     expect(ma[9].value).toBe(4);
   });
 });
+
+describe("quality: runs and counts", () => {
+  it("does not join zeros across a missing day into one run", () => {
+    // days 0 and 2,3 are zero; day 1 is absent. The run is 2, not 3.
+    const points: Point[] = [
+      { date: "2026-02-01", value: 0 },
+      { date: "2026-02-03", value: 0 },
+      { date: "2026-02-04", value: 0 },
+      { date: "2026-02-05", value: 5 },
+    ];
+    expect(assessQuality(points, "2026-02-06").longestZeroRun).toBe(2);
+  });
+
+  it("still counts genuinely consecutive zeros", () => {
+    const points = series(6, (i) => (i < 4 ? 0 : 9), "2026-02-01");
+    expect(assessQuality(points, "2026-02-07").longestZeroRun).toBe(4);
+  });
+
+  it("reports the true number of extreme days, not the capped list length", () => {
+    // 60 days near 100, with 14 spikes.
+    const points = series(60, (i) => (i % 4 === 0 && i < 56 ? 100000 : 100 + (i % 3)), "2026-02-01");
+    const report = assessQuality(points, "2026-04-05");
+    expect(report.outliers).toHaveLength(10);
+    expect(report.issues.join(" ")).toMatch(/14 day\(s\) are extreme/);
+  });
+});
