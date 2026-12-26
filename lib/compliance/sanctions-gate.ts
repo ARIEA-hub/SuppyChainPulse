@@ -320,6 +320,12 @@ export interface ScreeningPosture {
   blockedContractors: number;
   reviewContractors: number;
   neverScreened: number;
+  /**
+   * Active contractors whose last result no longer counts: a `clear` older than the current list
+   * snapshot or past its age limit. They are in none of the other buckets, so without this the
+   * four numbers do not add up to the active total and the gap is invisible.
+   */
+  lapsed: number;
 }
 
 /** One call for an operator dashboard or a pre-dispatch check. */
@@ -349,5 +355,13 @@ export async function screeningPosture(db: Queryable, maxListAgeHours = 24): Pro
     blockedContractors: Number(counts.blocked),
     reviewContractors: Number(counts.review),
     neverScreened: Number(counts.never_screened),
+    lapsed: Math.max(
+      0,
+      Number(counts.active) -
+        Number(counts.cleared) -
+        Number(counts.blocked) -
+        Number(counts.review) -
+        Number(counts.never_screened),
+    ),
   };
 }

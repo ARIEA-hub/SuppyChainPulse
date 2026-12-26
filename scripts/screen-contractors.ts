@@ -104,10 +104,18 @@ async function main(): Promise<void> {
       blocked: posture.blockedContractors,
       review: posture.reviewContractors,
       neverScreened: posture.neverScreened,
+      lapsed: posture.lapsed,
     },
   ]);
 
-  if (posture.staleLists.length > 0 || posture.blockedContractors > 0 || posture.reviewContractors > 0) {
+  // Exit 1 whenever anyone cannot pass the pre-dispatch gate, as the usage text says.
+  if (
+    posture.staleLists.length > 0 ||
+    posture.blockedContractors > 0 ||
+    posture.reviewContractors > 0 ||
+    posture.neverScreened > 0 ||
+    posture.lapsed > 0
+  ) {
     process.exitCode = 1;
   }
   if (posture.neverScreened > 0) {

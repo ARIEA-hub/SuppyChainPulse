@@ -42,6 +42,7 @@ function snapshot(overrides: Partial<OperationsSnapshot> = {}): OperationsSnapsh
       blockedContractors: 0,
       reviewContractors: 0,
       neverScreened: 0,
+      lapsed: 0,
     },
     hazards: { activeZones: 0, lanesTotal: 6, lanesWithGeometry: 6, lanesFlagged: 0, nodesInZone: 0 },
     outreach: { senderConfigured: true, suppressedAddresses: 0, consentRecords: 2 },
@@ -138,6 +139,17 @@ describe("plain mode", () => {
     for (const jargon of ["embedding", "cosine", "F1", "OFAC", "CAN-SPAM", "threshold", "match_tier", "SQL", "API"]) {
       expect(text).not.toContain(jargon);
     }
+  });
+
+  it("does not say everyone is cleared when clearances have lapsed", () => {
+    // 7 active, 4 still valid, 3 whose last "clear" is older than the current list: in no other bucket.
+    const readouts = buildReadouts(
+      snapshot({ screening: { ...snapshot().screening, clearedContractors: 4, lapsed: 3 } }),
+    );
+    const item = readouts.plain.items.find((entry) => entry.id === "screening");
+    expect(item?.severity).toBe("blocked");
+    expect(item?.title).not.toMatch(/Everyone has passed/);
+    expect(item?.title).toMatch(/3 companies' checks have expired/);
   });
 
   it("never hands a non-specialist a shell command", () => {

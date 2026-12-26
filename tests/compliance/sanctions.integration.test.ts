@@ -395,5 +395,18 @@ describe.skipIf(!hasTestDb)("sanctions screening", () => {
       const after = await screeningPosture(pool);
       expect(after).toMatchObject({ clearedContractors: 1, blockedContractors: 1, neverScreened: 0 });
     });
+
+    it("counts a clearance that a newer list invalidated, instead of leaving it in no bucket", async () => {
+      await loadList({ primaryName: "Somebody Else Ltd" });
+      const signalId = await insertSignal(pool);
+      await insertContractorNear(pool, signalId, { milesFromSignal: 5, screening: "none" });
+      await screenStaleContractors(pool, { decidedBy: "test" });
+      expect(await screeningPosture(pool)).toMatchObject({ clearedContractors: 1, lapsed: 0 });
+
+      // A fresh snapshot supersedes the one the clearance was made against.
+      await loadList({ primaryName: "Somebody Else Ltd" });
+      const posture = await screeningPosture(pool);
+      expect(posture).toMatchObject({ activeContractors: 1, clearedContractors: 0, neverScreened: 0, lapsed: 1 });
+    });
   });
 });

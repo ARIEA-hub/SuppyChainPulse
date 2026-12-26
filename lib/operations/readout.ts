@@ -163,7 +163,8 @@ function screeningItem(snapshot: OperationsSnapshot): TriItem {
   const s = snapshot.screening;
   const noLists = s.lists.length === 0;
   const unscreened = s.neverScreened > 0;
-  const severity: Severity = noLists || unscreened ? "blocked" : s.reviewContractors > 0 ? "attention" : "ok";
+  const lapsed = s.lapsed > 0;
+  const severity: Severity = noLists || unscreened || lapsed ? "blocked" : s.reviewContractors > 0 ? "attention" : "ok";
 
   return {
     id: "screening",
@@ -173,13 +174,17 @@ function screeningItem(snapshot: OperationsSnapshot): TriItem {
         ? "The sanctions check list has not been loaded"
         : unscreened
           ? `${s.neverScreened} ${s.neverScreened === 1 ? "company has" : "companies have"} not been checked yet`
-          : "Everyone has passed the sanctions check",
+          : lapsed
+            ? `${s.lapsed} ${s.lapsed === 1 ? "company's check has" : "companies' checks have"} expired`
+            : "Everyone has passed the sanctions check",
       detail: noLists
         ? "By law we must check every company against government lists of people and businesses nobody is allowed to trade with. That list is not loaded, so no one can be contacted."
         : unscreened
           ? "Some companies have not been checked against the government lists yet. They cannot be contacted until they are."
-          : `All ${s.clearedContractors} ${s.clearedContractors === 1 ? "company has" : "companies have"} been checked and cleared.`,
-      action: noLists || unscreened ? "Ask your operations team to run the check." : null,
+          : lapsed
+            ? "A newer government list was loaded, or the last check is too old. These companies must be checked again before anyone can contact them."
+            : `All ${s.clearedContractors} ${s.clearedContractors === 1 ? "company has" : "companies have"} been checked and cleared.`,
+      action: noLists || unscreened || lapsed ? "Ask your operations team to run the check." : null,
       // With no list loaded, a "cleared" count is the most misleading number on the page: it was
       // checked against nothing. Say that, rather than showing a reassuring 7.
       facts: noLists
@@ -214,7 +219,7 @@ function screeningItem(snapshot: OperationsSnapshot): TriItem {
     technical: {
       severity,
       title: `contractor_screening_ok: ${s.clearedContractors}/${s.activeContractors} pass`,
-      detail: `Fail-closed gate (0008). never_screened=${s.neverScreened} blocked=${s.blockedContractors} review=${s.reviewContractors}. Snapshots loaded: ${s.lists.length}${s.staleLists.length > 0 ? `, stale: ${s.staleLists.join(", ")}` : ""}. A new snapshot invalidates every earlier clear result.`,
+      detail: `Fail-closed gate (0008). never_screened=${s.neverScreened} lapsed=${s.lapsed} blocked=${s.blockedContractors} review=${s.reviewContractors}. Snapshots loaded: ${s.lists.length}${s.staleLists.length > 0 ? `, stale: ${s.staleLists.join(", ")}` : ""}. A new snapshot invalidates every earlier clear result.`,
       action: noLists ? "Populate cached_denied_parties from the ingestion spec, then re-screen." : unscreened ? "Re-screen the unscreened contractors." : null,
       command: "npm run compliance:screen -- --stale",
       facts: [
