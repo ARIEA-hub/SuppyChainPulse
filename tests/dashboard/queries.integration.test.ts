@@ -10,6 +10,7 @@ import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONFIDENTIAL_ENTITY_LABEL } from "@/lib/pipeline/masking";
 import {
+  compliantOutreach,
   createTestPool,
   hasTestDb,
   insertContractorNear,
@@ -131,16 +132,25 @@ describe.skipIf(!hasTestDb)("dashboard queries — redaction boundary", () => {
       expect(policies.find((p) => p.policyCode === "FUTURE")?.status).toBe("pending");
     });
 
-    it("counts only policy_only rows as notices sent", async () => {
+    it("counts only policy notices that were actually sent", async () => {
       const signalId = await insertSignal(pool, { visible: false });
-      const contractorId = await insertContractorNear(pool, signalId, { milesFromSignal: 5 });
+      const sentTo = await insertContractorNear(pool, signalId, { name: "Sent Co", milesFromSignal: 5 });
+      const waiting = await insertContractorNear(pool, signalId, { name: "Waiting Co", milesFromSignal: 6 });
       const policyId = await insertPolicy(pool);
+      const { token, copy } = await compliantOutreach(pool, sentTo);
       await pool.query(
         `INSERT INTO matched_opportunities
            (signal_id, contractor_id, policy_id, spatial_distance_miles, vector_cosine_score,
-            match_tier, disclosure_mode)
-         VALUES ($1, $2, $3, 5, 0.9, 'high_priority', 'policy_only')`,
-        [signalId, contractorId, policyId],
+            match_tier, disclosure_mode, match_status, generated_copy, unsubscribe_token, sent_at)
+         VALUES ($1, $2, $3, 5, 0.9, 'high_priority', 'policy_only', 'outreach_sent', $4, $5, now())`,
+        [signalId, sentTo, policyId, copy, token],
+      );
+      await pool.query(
+        `INSERT INTO matched_opportunities
+           (signal_id, contractor_id, policy_id, spatial_distance_miles, vector_cosine_score,
+            match_tier, disclosure_mode, match_status)
+         VALUES ($1, $2, $3, 6, 0.9, 'high_priority', 'policy_only', 'detected')`,
+        [signalId, waiting, policyId],
       );
 
       const [policy] = await queries.listPolicies();

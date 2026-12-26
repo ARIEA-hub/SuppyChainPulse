@@ -144,7 +144,7 @@ export async function listPolicies(limit = 12): Promise<PolicyView[]> {
             p.jurisdiction,
             p.affected_trades,
             to_char(p.enforcement_date, 'YYYY-MM-DD') AS enforcement_date,
-            COUNT(m.id) FILTER (WHERE m.disclosure_mode = 'policy_only') AS notices_sent
+            COUNT(m.id) FILTER (WHERE m.disclosure_mode = 'policy_only' AND m.match_status = 'outreach_sent') AS notices_sent
        FROM regulatory_policies p
        LEFT JOIN matched_opportunities m ON m.policy_id = p.id
       GROUP BY p.id
