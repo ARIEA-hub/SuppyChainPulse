@@ -189,7 +189,14 @@ export interface Candidate {
 
 export async function listCandidates(
   pool: Pool,
-  options: { status?: Candidate["status"]; limit?: number; reviewableOnly?: boolean; sourceCode?: string } = {},
+  options: {
+    status?: Candidate["status"];
+    limit?: number;
+    reviewableOnly?: boolean;
+    sourceCode?: string;
+    /** Oldest published first. Default is newest first. */
+    oldestFirst?: boolean;
+  } = {},
 ): Promise<Candidate[]> {
   const { rows } = await pool.query<Record<string, never>>(
     `SELECT id, source_code, document_number, title, abstract, url,
@@ -200,9 +207,17 @@ export async function listCandidates(
       WHERE ($1::text IS NULL OR status = $1)
         AND ($3::boolean IS NOT TRUE OR scope <> 'out_of_scope')
         AND ($4::text IS NULL OR source_code = $4)
-      ORDER BY published_on DESC, document_number
+      ORDER BY CASE WHEN $5::boolean THEN published_on END ASC,
+               CASE WHEN $5::boolean THEN NULL ELSE published_on END DESC,
+               document_number
       LIMIT $2`,
-    [options.status ?? null, options.limit ?? 50, options.reviewableOnly ?? false, options.sourceCode ?? null],
+    [
+      options.status ?? null,
+      options.limit ?? 50,
+      options.reviewableOnly ?? false,
+      options.sourceCode ?? null,
+      options.oldestFirst ?? false,
+    ],
   );
   return rows.map((row: Record<string, unknown>) => ({
     id: row.id as string,

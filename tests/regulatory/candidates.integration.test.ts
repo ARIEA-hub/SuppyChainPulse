@@ -101,6 +101,15 @@ describe.skipIf(!hasTestDb)("the regulatory candidate queue", () => {
       expect(candidate.scopeReason).toContain("40 CFR 257");
     });
 
+    it("can list oldest first, which is what \"Oldest waiting\" means", async () => {
+      await ingestDocuments(pool, SOURCE, [
+        document({ documentNumber: "2026-00001", publishedOn: "2026-01-02" }),
+        document({ documentNumber: "2026-00002", publishedOn: "2026-03-02" }),
+      ]);
+      expect((await listCandidates(pool))[0].documentNumber).toBe("2026-00002");
+      expect((await listCandidates(pool, { oldestFirst: true }))[0].documentNumber).toBe("2026-00001");
+    });
+
     it("is idempotent, and refreshes text a reviewer has not looked at yet", async () => {
       await ingestDocuments(pool, SOURCE, [document()]);
       const again = await ingestDocuments(pool, SOURCE, [document({ title: "Corrected title" })]);

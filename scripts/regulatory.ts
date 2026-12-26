@@ -258,6 +258,8 @@ ${result.considered} candidate(s) considered: ${result.promoted} ` +
   const pending = await listCandidates(pool, {
     status: "new",
     limit: has("pending") ? 100 : 10,
+    // The summary prints "Oldest waiting", so it must be the oldest; the full review keeps newest first.
+    oldestFirst: !has("pending"),
     reviewableOnly,
   });
   if (has("pending")) {
