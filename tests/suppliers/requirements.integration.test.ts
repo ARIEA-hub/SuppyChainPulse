@@ -101,6 +101,18 @@ describe.skipIf(!hasTestDb)("the requirements register", () => {
       expect((await listRequirements(pool))[0].neededBy).toBe("2027-03-31");
     });
 
+    it("lists open work before closed, and still opens a requirement past the list cap", async () => {
+      const oldClosed = await newRequirement({ label: "old closed" });
+      await pool.query("UPDATE requirements SET status = 'closed' WHERE id = $1::uuid", [oldClosed]);
+      const open = await newRequirement({ label: "live one" });
+
+      const [first] = await listRequirements(pool, 1);
+      expect(first.id).toBe(open);
+      // Closed ones sort last and a small cap cuts them, not the open one.
+      expect((await listRequirements(pool, 1)).map((r) => r.status)).toEqual(["open"]);
+      expect((await getRequirement(pool, oldClosed))?.status).toBe("closed");
+    });
+
     it("returns null for an id that is not there", async () => {
       expect(await getRequirement(pool, "00000000-0000-0000-0000-000000000000")).toBeNull();
     });

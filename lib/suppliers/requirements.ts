@@ -39,7 +39,11 @@ export interface RequirementSummary {
  * formatting that with `toISOString` reports the previous day anywhere east of Greenwich. For a
  * regulatory deadline that is the wrong date, not a rounding error.
  */
-export async function listRequirements(pool: Pool, limit = 100): Promise<RequirementSummary[]> {
+export async function listRequirements(
+  pool: Pool,
+  limit = 100,
+  onlyId: string | null = null,
+): Promise<RequirementSummary[]> {
   const { rows } = await pool.query<{
     id: string;
     label: string;
@@ -66,9 +70,13 @@ export async function listRequirements(pool: Pool, limit = 100): Promise<Require
               WHERE m.requirement_id = r.id AND i.status = 'drafted')::text AS drafted
        FROM requirements r
        LEFT JOIN regulatory_policies p ON p.id = r.regulatory_policy_id
-      ORDER BY r.status, r.needed_by NULLS LAST, r.created_at DESC
+      WHERE ($2::uuid IS NULL OR r.id = $2::uuid)
+      -- Open work first. Sorting the status text itself put 'closed' before 'open', so a hundred
+      -- closed requirements pushed every live one off the list.
+      ORDER BY CASE r.status WHEN 'open' THEN 0 WHEN 'sourcing' THEN 1 ELSE 2 END,
+               r.needed_by NULLS LAST, r.created_at DESC
       LIMIT $1`,
-    [limit],
+    [limit, onlyId],
   );
 
   return rows.map((row) => ({
@@ -127,8 +135,8 @@ export interface RequirementDetail extends RequirementSummary {
 }
 
 export async function getRequirement(pool: Pool, id: string): Promise<RequirementDetail | null> {
-  const summaries = await listRequirements(pool, 500);
-  const summary = summaries.find((entry) => entry.id === id);
+  // Ask for this one requirement; finding it in a capped list made the 501st a "not found" page.
+  const [summary] = await listRequirements(pool, 1, id);
   if (summary === undefined) return null;
 
   const base = await pool.query<{
