@@ -403,8 +403,11 @@ describe.skipIf(!hasTestDb)("sanctions screening", () => {
       await screenStaleContractors(pool, { decidedBy: "test" });
       expect(await screeningPosture(pool)).toMatchObject({ clearedContractors: 1, lapsed: 0 });
 
-      // A fresh snapshot supersedes the one the clearance was made against.
-      await loadList({ primaryName: "Somebody Else Ltd" });
+      // A fresh snapshot supersedes the one the clearance was made against. Use the database clock,
+      // which stamped the screening, so the refresh cannot look older than the result.
+      await pool.query("UPDATE sanctions_list_snapshots SET superseded_at = clock_timestamp() WHERE superseded_at IS NULL");
+      const { rows: clock } = await pool.query<{ now: Date }>("SELECT clock_timestamp() AS now");
+      await loadList({ primaryName: "Somebody Else Ltd", retrievedAt: clock[0].now.toISOString() });
       const posture = await screeningPosture(pool);
       expect(posture).toMatchObject({ activeContractors: 1, clearedContractors: 0, neverScreened: 0, lapsed: 1 });
     });
