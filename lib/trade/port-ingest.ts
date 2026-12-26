@@ -117,10 +117,10 @@ export async function upsertPortActivity(
   await inBatches(rows, async (batch) => {
     const values = batch
       .map((_, index) => {
-        const base = index * 20;
+        const base = index * 21;
         // Every column needs an explicit cast: a VALUES list cannot infer a type for a column that
         // is NULL in every row, and the date arrives as text.
-        const counts = Array.from({ length: 18 }, (_, offset) => `$${base + offset + 3}::int`).join(", ");
+        const counts = Array.from({ length: 19 }, (_, offset) => `$${base + offset + 3}::int`).join(", ");
         return `((SELECT id FROM ports WHERE portwatch_id = $${base + 1}), $${base + 2}::date, ${counts})`;
       })
       .join(", ");
@@ -131,13 +131,31 @@ export async function upsertPortActivity(
           portcalls_general_cargo, portcalls_roro, portcalls_tanker, portcalls_cargo,
           import_tonnes, import_container, import_dry_bulk, import_general_cargo, import_roro,
           import_tanker, export_tonnes, export_container, export_dry_bulk, export_general_cargo,
-          export_roro)
+          export_roro, export_tanker)
        SELECT * FROM (VALUES ${values}) AS v
         WHERE v.column1 IS NOT NULL
+       -- Revised figures replace every count, not just the headline three; a revised breakdown that
+       -- is not stored leaves the totals and the parts disagreeing.
        ON CONFLICT (port_id, activity_date) DO UPDATE SET
          portcalls = EXCLUDED.portcalls,
+         portcalls_container = EXCLUDED.portcalls_container,
+         portcalls_dry_bulk = EXCLUDED.portcalls_dry_bulk,
+         portcalls_general_cargo = EXCLUDED.portcalls_general_cargo,
+         portcalls_roro = EXCLUDED.portcalls_roro,
+         portcalls_tanker = EXCLUDED.portcalls_tanker,
+         portcalls_cargo = EXCLUDED.portcalls_cargo,
          import_tonnes = EXCLUDED.import_tonnes,
+         import_container = EXCLUDED.import_container,
+         import_dry_bulk = EXCLUDED.import_dry_bulk,
+         import_general_cargo = EXCLUDED.import_general_cargo,
+         import_roro = EXCLUDED.import_roro,
+         import_tanker = EXCLUDED.import_tanker,
          export_tonnes = EXCLUDED.export_tonnes,
+         export_container = EXCLUDED.export_container,
+         export_dry_bulk = EXCLUDED.export_dry_bulk,
+         export_general_cargo = EXCLUDED.export_general_cargo,
+         export_roro = EXCLUDED.export_roro,
+         export_tanker = EXCLUDED.export_tanker,
          retrieved_at = clock_timestamp()`,
       batch.flatMap((row) => [
         row.portwatchId,
@@ -160,6 +178,7 @@ export async function upsertPortActivity(
         row.exportDryBulk,
         row.exportGeneralCargo,
         row.exportRoro,
+        row.exportTanker,
       ]),
     );
     written += batch.length;
@@ -183,7 +202,17 @@ export async function upsertChokepointTransits(
            FROM chokepoints c WHERE c.portwatch_id = $1
          ON CONFLICT (chokepoint_id, transit_date) DO UPDATE SET
            transits = EXCLUDED.transits,
+           transits_container = EXCLUDED.transits_container,
+           transits_dry_bulk = EXCLUDED.transits_dry_bulk,
+           transits_general_cargo = EXCLUDED.transits_general_cargo,
+           transits_roro = EXCLUDED.transits_roro,
+           transits_tanker = EXCLUDED.transits_tanker,
            capacity = EXCLUDED.capacity,
+           capacity_container = EXCLUDED.capacity_container,
+           capacity_dry_bulk = EXCLUDED.capacity_dry_bulk,
+           capacity_general_cargo = EXCLUDED.capacity_general_cargo,
+           capacity_roro = EXCLUDED.capacity_roro,
+           capacity_tanker = EXCLUDED.capacity_tanker,
            retrieved_at = clock_timestamp()`,
         [
           row.portwatchId,
