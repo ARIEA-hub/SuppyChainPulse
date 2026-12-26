@@ -75,8 +75,10 @@ export async function fetchLayer<T>(
     collected.push(...page);
     options.onPage?.(collected.length);
 
-    // A short page means the end; the limit flag alone is not reliable across layers.
-    if (page.length < PAGE_SIZE) break;
+    // A short page means the end, unless the server says it cut the page itself: a layer whose own
+    // maximum is below PAGE_SIZE returns short pages with `exceededTransferLimit` set, and stopping
+    // there would silently load a fraction of the data. An empty page always ends it.
+    if (page.length === 0 || (page.length < PAGE_SIZE && body.exceededTransferLimit !== true)) break;
     offset += page.length;
   }
 

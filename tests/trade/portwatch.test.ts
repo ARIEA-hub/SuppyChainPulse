@@ -111,6 +111,30 @@ describe("fetchLayer paging", () => {
     expect(new URL(fetchImpl.mock.calls[0][0] as string).searchParams.get("orderByFields")).toBe("portid");
   });
 
+  it("keeps going when the server cuts pages below the size asked for and says so", async () => {
+    // A layer capped at 500 rows per request answers a 1000-row request with 500 and the flag.
+    const all = Array.from({ length: 1200 }, (_, index) => ({ portid: `port${index}` }));
+    const fetchImpl = vi.fn(async (url: string) => {
+      const offset = Number(new URL(url).searchParams.get("resultOffset") ?? 0);
+      const slice = all.slice(offset, offset + 500);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          features: slice.map((attributes) => ({ attributes })),
+          exceededTransferLimit: offset + 500 < all.length,
+        }),
+      } as Response;
+    });
+
+    const rows = await fetchLayer<{ portid: string }>("Layer", {
+      orderBy: "portid",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    expect(rows).toHaveLength(1200);
+  });
+
   it("stops immediately on an empty layer", async () => {
     const fetchImpl = pagedFetch([[]]);
 
