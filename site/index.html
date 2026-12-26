@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SupplyChainPulse: rules, ports and suppliers, checked before anyone is contacted</title>
+<meta name="description" content="SupplyChainPulse reads official trade and regulatory sources, matches new requirements to supplier capability, and drafts messages that a person approves. Source-available, self-hosted, early stage.">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://ariea-hub.github.io/SuppyChainPulse/">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="#top" id="top">SupplyChainPulse</a>
+    <nav aria-label="Page sections">
+      <a href="#problem">Problem</a>
+      <a href="#how">How it works</a>
+      <a href="#safeguards">Safeguards</a>
+      <a href="#status">Status</a>
+      <a href="#run">Run it</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="wrap">
+      <p class="eyebrow">Early-stage, self-hosted, source-available</p>
+      <h1>Know which new rule affects which order, and who can supply it, before you write to anyone.</h1>
+      <p class="lead">SupplyChainPulse collects official trade and regulatory notices, turns them into requirements for a business that buys or builds physical goods, finds suppliers whose recorded capability fits, and drafts the message. A named person approves or withholds every message. Nothing sends by itself.</p>
+      <p class="cta"><a class="button" href="#run">See how to run it</a> <a class="button ghost" href="#status">Read the honest status</a></p>
+    </div>
+  </section>
+
+  <section id="problem" class="wrap block">
+    <h2>The problem it is built for</h2>
+    <p>An estimator or procurement lead at an owner-operated industrial or trades business hears about a tariff, a standard or a customs rule late, from a customer or a supplier. By then the quote is out. Finding out which suppliers could actually meet the new requirement is a second round of phone calls.</p>
+    <p>Generic alerting tools tend to send too much and explain too little. The aim here is the opposite: fewer items, each with its source, its date, and what was checked.</p>
+  </section>
+
+  <section id="how" class="wrap block">
+    <h2>How it works</h2>
+    <ol class="steps">
+      <li><h3>Collect</h3><p>Official sources are polled: the Federal Register and EUR-Lex today, with Indian and US-state rules entered by hand. Port-flow data comes from public statistics.</p></li>
+      <li><h3>Queue for review</h3><p>New rules land in a candidate queue. A person promotes or dismisses each one. The system's own promotions are never treated as human decisions.</p></li>
+      <li><h3>Match</h3><p>A promoted rule becomes a requirement. Suppliers are matched on recorded capability and location, with a verdict and a lead time for each option, or an explicit "not enough data".</p></li>
+      <li><h3>Draft and verify</h3><p>A message is drafted. Every claim in it, such as a date or a rule number, is read back and checked against our records and, where one exists, the issuing register.</p></li>
+      <li><h3>Approve</h3><p>A named person approves or withholds. A conflicting claim blocks approval unless the approver gives a written reason, which is stored.</p></li>
+    </ol>
+  </section>
+
+  <section id="safeguards" class="wrap block">
+    <h2>Safeguards that are built, not promised</h2>
+    <ul class="cards">
+      <li><h3>Missing never means no</h3><p>"Could not check", "not found" and "verified" are separate outcomes everywhere. A blocked lookup is never reported as a clean result.</p></li>
+      <li><h3>Only people make labels</h3><p>A decision counts as a training label only if a person made it with a written reason. The system never learns from its own output.</p></li>
+      <li><h3>Mistakes are logged with a guard</h3><p>Each recorded mistake needs a reason, a countermeasure and a named test or check. Open entries are shown as open.</p></li>
+      <li><h3>Identifiers are protected</h3><p>Statutory numbers are encrypted at rest and masked on screen. Reading any page requires sign-in when deployed.</p></li>
+      <li><h3>Sending is gated</h3><p>Email stays in a local outbox unless a person switches on a real provider. Unsubscribe and suppression are enforced before every send.</p></li>
+      <li><h3>Checked on every change</h3><p>An automated suite of about 1,470 tests plus a routing-service suite runs in continuous integration.</p></li>
+    </ul>
+  </section>
+
+  <section id="status" class="wrap block">
+    <h2>Honest status</h2>
+    <div class="grid2">
+      <div>
+        <h3>Working and tested</h3>
+        <ul>
+          <li>Rule collection and review queue</li>
+          <li>Supplier matching with verdicts and lead times</li>
+          <li>Claim verification and approval gate</li>
+          <li>One-server production stack with HTTPS, sign-in, backups and restore</li>
+          <li>Sign-in attempt limiting</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Not built or not proven</h3>
+        <ul>
+          <li>Customer accounts, separate tenants and billing</li>
+          <li>Terms of service and privacy notice (need a lawyer)</li>
+          <li>Error tracking and alerting service</li>
+          <li>Any paying customer. Whether the target users want this is untested.</li>
+          <li>A public hosted version. This page is the only thing published.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="note">This page is static. It is not the application and shows no live data. The application runs on your own server because it holds supplier and business information that should not be on a shared public host.</p>
+  </section>
+
+  <section id="run" class="wrap block">
+    <h2>Run it yourself</h2>
+    <p>You need Docker and Node. From a clone of the repository:</p>
+    <pre><code>cp .env.example .env
+npm install
+docker compose up -d
+npm run db:migrate
+npm run seed:demo
+npm run dev</code></pre>
+    <p>Then open <code>http://localhost:3000</code>. For a server with HTTPS, sign-in and daily backups, follow <code>docs/DEPLOYMENT.md</code>. What separates this from a finished product, and what is still open, is in <code>docs/COMMERCIAL_READINESS.md</code>.</p>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>SupplyChainPulse. Early stage. Information shown by the application comes from public registers and from records you enter; check the issuing register before relying on a date or a rule number.</p>
+  </div>
+</footer>
+</body>
+</html>
