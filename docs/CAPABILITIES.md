@@ -92,6 +92,10 @@ fixing the instance. Real mistakes from this project:
 | An EU rule entered with its Official Journal date came back "not found" | The register matches the act's own document date, which is earlier | Look 60 days back and report the register's own date; "not found" only after both queries are empty | `tests/research/claims.test.ts` |
 | Pages could be read by anyone who reached the server | Each page treated "no session" as read-only, fine on a laptop, wrong on a network | One gate in front of every route when `REQUIRE_SIGN_IN=1`, listing what is open | `tests/auth/gate.test.ts` |
 | After sign-in behind the HTTPS proxy, the browser was sent to `0.0.0.0:3000` | Redirects are built from the listen address | The proxy rewrites them to relative paths (`deploy/Caddyfile`) | None yet (found by running the stack); entry left open |
+| The worker could not write its outbox in the production image | Ownership was set to a user name that does not exist; nobody wrote from the image as the worker | Outbox created and owned by the worker, with a persistent volume | `tests/deploy/image-config.test.ts` |
+| Database tests were pushed unrun and CI failed | Docker was unreachable from that session and the push was not held | Run the full suite locally before every push | CI (`.github/workflows/ci.yml`) |
+| A complaint about an already-suppressed address was not counted | The suppression list keeps only the first reason and the rate read from it | Append-only `feedback_events`; the rate counts both sources once per address (migration 0035) | `tests/operations/health.integration.test.ts` |
+| A contractor could be cleared against the old sanctions list yet stamped after a refresh | The current snapshots were read and the result written at different moments, unlocked | Screening takes a share lock on the current snapshots in a transaction | `tests/compliance/sanctions.integration.test.ts` |
 
 ## The learning loop (built: collection and readiness; personalisation deliberately not yet)
 
