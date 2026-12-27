@@ -75,6 +75,7 @@ a Linux host, real email or model providers, and load.
 | No weak configuration | the preflight check blocks start-up |
 | No secrets in images | `.env.production` is excluded from git and from the image build |
 | Statutory identifiers | encrypted at rest with `IDENTIFIER_ENCRYPTION_KEY` |
+| Queue is not open | Redis requires `REDIS_PASSWORD` (the preflight check blocks a weak one) |
 | Small requests only | the proxy refuses bodies over 1 MB |
 | Errors stay private | database and network error text goes to the server log, not to the browser |
 | Nothing sends by itself | `EMAIL_PROVIDER=file`; real sending stays a command a person runs |
@@ -122,6 +123,10 @@ To switch to it: stop `web`, the three workers, `routing` and `backup` (all of t
 Practise this once before you need it. You also need the same `IDENTIFIER_ENCRYPTION_KEY`.
 
 ## Updating
+
+If your `.env.production` was made before 2026-12-27 it has no `REDIS_PASSWORD`, and the stack will
+refuse to start until you add one: a line `REDIS_PASSWORD=` followed by at least 20 letters, digits, `-`
+or `_`.
 
 ```bash
 docker compose -f docker-compose.prod.yml --env-file .env.production exec backup sh /deploy/backup.sh once

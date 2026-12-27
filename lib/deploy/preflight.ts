@@ -47,6 +47,14 @@ export function preflight(env: Env): Finding[] {
     blocker("POSTGRES_PASSWORD", "may only use letters, digits, - and _, because it is placed inside a connection address.");
   }
 
+  // Redis holds the job queue; anything on the compose network that could reach it unauthenticated
+  // could queue work. Same rules as the database password, for the same reason (it sits in a URL).
+  strong("REDIS_PASSWORD", MIN_PASSWORD);
+  const redisPassword = value(env, "REDIS_PASSWORD");
+  if (redisPassword !== "" && !/^[A-Za-z0-9_-]+$/.test(redisPassword)) {
+    blocker("REDIS_PASSWORD", "may only use letters, digits, - and _, because it is placed inside a connection address.");
+  }
+
   strong("OPERATOR_SESSION_SECRET", MIN_SECRET);
   const auth = loadAuthConfig(env);
   const operators = [...auth.operators.values()];

@@ -6,6 +6,7 @@ const secret = () => randomBytes(32).toString("base64url");
 const good = () => ({
   DOMAIN: "pulse.acme-fab.com",
   POSTGRES_PASSWORD: secret(),
+  REDIS_PASSWORD: secret(),
   OPERATOR_SESSION_SECRET: secret(),
   OPERATOR_TOKENS: `Amit:admin=${secret()}`,
   IDENTIFIER_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
@@ -23,7 +24,7 @@ describe("deployment preflight", () => {
 
   it("blocks an empty configuration on every essential", () => {
     expect(new Set(blockers({}))).toEqual(
-      new Set(["DOMAIN", "POSTGRES_PASSWORD", "OPERATOR_SESSION_SECRET", "OPERATOR_TOKENS", "IDENTIFIER_ENCRYPTION_KEY"]),
+      new Set(["DOMAIN", "POSTGRES_PASSWORD", "REDIS_PASSWORD", "OPERATOR_SESSION_SECRET", "OPERATOR_TOKENS", "IDENTIFIER_ENCRYPTION_KEY"]),
     );
   });
 
@@ -31,6 +32,8 @@ describe("deployment preflight", () => {
     ["POSTGRES_PASSWORD", "postgres"],
     ["POSTGRES_PASSWORD", "changeme-changeme-changeme"],
     ["POSTGRES_PASSWORD", "has@sign-and:colon-in-it-123"],
+    ["REDIS_PASSWORD", "redis"],
+    ["REDIS_PASSWORD", "has@sign-and:colon-in-it-123"],
     ["OPERATOR_SESSION_SECRET", "short"],
     ["OPERATOR_TOKENS", "Amit:admin=letmein"],
     ["IDENTIFIER_ENCRYPTION_KEY", "bm90IDMyIGJ5dGVz"],

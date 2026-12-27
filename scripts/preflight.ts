@@ -20,6 +20,7 @@ function init(path: string, operator: string): void {
   const secret = (): string => randomBytes(32).toString("base64url");
   const generated: Record<string, string> = {
     POSTGRES_PASSWORD: secret(),
+    REDIS_PASSWORD: secret(),
     OPERATOR_SESSION_SECRET: secret(),
     OPERATOR_TOKENS: `${operator}:admin=${secret()}`,
     IDENTIFIER_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
