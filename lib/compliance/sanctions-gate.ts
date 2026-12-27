@@ -154,6 +154,31 @@ export async function screenContractor(
   contractorId: string,
   options: { decidedBy?: string; note?: string } = {},
 ): Promise<ScreeningResult> {
+  // Handed a pool, run in a transaction of our own so the lock on the current list snapshots (below)
+  // is held until the result is written. Handed a client, the caller's transaction already is one.
+  const pool = db as Partial<Pick<Pool, "connect">>;
+  if (typeof pool.connect === "function") {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await screenContractorLocked(client, contractorId, options);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  return screenContractorLocked(db, contractorId, options);
+}
+
+async function screenContractorLocked(
+  db: Queryable,
+  contractorId: string,
+  options: { decidedBy?: string; note?: string },
+): Promise<ScreeningResult> {
   const nameRow = await db.query<{ screened_name: string; tax_identifier: string | null; lei: string | null }>(
     `SELECT coalesce(nullif(btrim(legal_name), ''), company_name) AS screened_name,
             nullif(btrim(tax_identifier), '') AS tax_identifier,
@@ -164,8 +189,13 @@ export async function screenContractor(
   if (nameRow.rows.length === 0) throw new ContractorNotFoundError(contractorId);
   const screened = nameRow.rows[0];
 
+  // FOR SHARE, not a plain read. A list refresh supersedes the old snapshot before it installs the
+  // new one, and that update needs the row exclusively. So a screening in flight makes the refresh
+  // wait until the result is written (and the new list is stamped later than it), and a refresh in
+  // flight makes this wait and then read the new list. Without the lock a contractor could be
+  // matched against the old list but stamped after the new one, which the gate reads as current.
   const snapshots = await db.query<{ id: string }>(
-    "SELECT id FROM sanctions_list_snapshots WHERE superseded_at IS NULL ORDER BY list_source",
+    "SELECT id FROM sanctions_list_snapshots WHERE superseded_at IS NULL ORDER BY list_source FOR SHARE",
   );
   const snapshotIds = snapshots.rows.map((row) => row.id);
 

@@ -374,6 +374,56 @@ describe.skipIf(!hasTestDb)("sanctions screening", () => {
     });
   });
 
+  describe("a list refresh that lands while someone is being screened", () => {
+    it("never clears a contractor against the old list when the new list designates them", async () => {
+      await loadList({ primaryName: "Somebody Else Ltd" });
+      const signalId = await insertSignal(pool);
+      const contractorId = await insertContractorNear(pool, signalId, {
+        milesFromSignal: 5,
+        screening: "none",
+        legalName: "Northern Steel Trading LLC",
+      });
+
+      // The refresh is part-way through: the old snapshot is superseded and the new one inserted,
+      // but nothing is committed yet. Its retrieved_at is therefore EARLIER than any result written now.
+      const refresh = await pool.connect();
+      try {
+        await refresh.query("BEGIN");
+        await refresh.query("UPDATE sanctions_list_snapshots SET superseded_at = clock_timestamp() WHERE superseded_at IS NULL");
+        const snapshot = await refresh.query<{ id: string }>(
+          `INSERT INTO sanctions_list_snapshots (list_source, source_published_at, record_count, sha256, source_url)
+           VALUES ('OFAC_SDN', now(), 1, repeat('c', 64), 'https://example.invalid/new.xml') RETURNING id`,
+        );
+        const party = await refresh.query<{ id: string }>(
+          `INSERT INTO cached_denied_parties (snapshot_id, list_source, source_uid, party_type, primary_name, programs)
+           VALUES ($1::uuid, 'OFAC_SDN', 'uid-new', 'entity', 'Northern Steel Trading LLC', ARRAY['TEST']) RETURNING id`,
+          [snapshot.rows[0].id],
+        );
+        await refresh.query(
+          `INSERT INTO cached_denied_party_names (denied_party_id, name, name_type) VALUES ($1::uuid, 'Northern Steel Trading LLC', 'primary')`,
+          [party.rows[0].id],
+        );
+
+        // Screening starts now. It must not finish against the old list while the refresh is open.
+        const screening = screenContractor(pool, contractorId);
+        const early = await Promise.race([
+          screening.then(() => "finished"),
+          new Promise<string>((resolve) => setTimeout(() => resolve("waiting"), 400)),
+        ]);
+        expect(early).toBe("waiting");
+
+        await refresh.query("COMMIT");
+        const result = await screening;
+
+        // After the refresh it sees the new list, which designates this company.
+        expect(result.decision).toBe("blocked");
+        expect(await gateOk(contractorId)).toBe(false);
+      } finally {
+        refresh.release();
+      }
+    });
+  });
+
   describe("posture", () => {
     it("reports what is loaded and who cannot be contacted", async () => {
       await loadList({ primaryName: "Northern Steel Trading LLC" });
