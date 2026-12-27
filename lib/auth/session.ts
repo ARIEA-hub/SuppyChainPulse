@@ -205,8 +205,15 @@ export function readSession(cookie: string | undefined, config: AuthConfig, now:
   return { ok: true, operator: { name, role: configured.role } };
 }
 
-/** Cookie attributes. `secure` is dropped on localhost so development over http still works. */
-export function sessionCookieOptions(requestUrl: string): {
+/**
+ * Cookie attributes. `secure` is dropped on localhost so development over http still works, but never
+ * when sign-in is required: a deployment sits behind a proxy, where the URL the server sees is not
+ * the one the browser used, so the cookie must not depend on it.
+ */
+export function sessionCookieOptions(
+  requestUrl: string,
+  env: Record<string, string | undefined> = process.env,
+): {
   httpOnly: true;
   sameSite: "strict";
   secure: boolean;
@@ -214,6 +221,7 @@ export function sessionCookieOptions(requestUrl: string): {
   maxAge: number;
 } {
   let secure = true;
+  if (env.REQUIRE_SIGN_IN === "1") return { httpOnly: true, sameSite: "strict", secure, path: "/", maxAge: SESSION_TTL_SECONDS };
   try {
     const { hostname, protocol } = new URL(requestUrl);
     secure = protocol === "https:" || !(hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]");

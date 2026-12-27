@@ -11,6 +11,7 @@ import { z } from "zod";
 import { can, loadAuthConfig, readSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { getPool } from "@/lib/db/pool";
 import { consoleLogger } from "@/lib/logger";
+import { publicReason } from "@/lib/http/public-error";
 import { createRequirement } from "@/lib/suppliers/requirements";
 import { sourceRequirement } from "@/lib/suppliers/sourcing";
 
@@ -93,6 +94,6 @@ export async function POST(request: Request): Promise<NextResponse> {
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     consoleLogger.warn("Requirement could not be saved", { operator: session.operator.name, reason });
-    return NextResponse.json({ error: reason }, { status: 400 });
+    return NextResponse.json({ error: publicReason(error) }, { status: 400 });
   }
 }

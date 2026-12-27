@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { can, loadAuthConfig, readSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { getPool } from "@/lib/db/pool";
 import { consoleLogger } from "@/lib/logger";
+import { publicReason } from "@/lib/http/public-error";
 import { createRegisterLookup } from "@/lib/research/registers";
 import { verifyRequirement } from "@/lib/research/verify";
 
@@ -41,6 +42,6 @@ export async function POST(request: Request): Promise<NextResponse> {
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     consoleLogger.warn("Verification failed", { operator: session.operator.name, requirementId, reason });
-    return back({ error: reason });
+    return back({ error: publicReason(error) });
   }
 }

@@ -151,6 +151,13 @@ describe("cookie options", () => {
     expect(options.sameSite).toBe("strict");
   });
 
+  it("is always secure when sign-in is required, whatever address the proxy shows the server", () => {
+    const deployed = { REQUIRE_SIGN_IN: "1" };
+    expect(sessionCookieOptions("http://localhost/login", deployed).secure).toBe(true);
+    expect(sessionCookieOptions("http://0.0.0.0:3000/login", deployed).secure).toBe(true);
+    expect(sessionCookieOptions("http://localhost:3000/login", {}).secure).toBe(false);
+  });
+
   it("requires https off localhost, and allows http on it", () => {
     expect(sessionCookieOptions("http://localhost:3000/login").secure).toBe(false);
     expect(sessionCookieOptions("http://127.0.0.1:3000/login").secure).toBe(false);

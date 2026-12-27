@@ -15,6 +15,7 @@ import { can, loadAuthConfig, readSession, SESSION_COOKIE, type Capability } fro
 import { recordManualScreening, screenStaleContractors } from "@/lib/compliance/sanctions-gate";
 import { getPool } from "@/lib/db/pool";
 import { consoleLogger } from "@/lib/logger";
+import { publicReason } from "@/lib/http/public-error";
 import { approveCalibration, rejectCalibration } from "@/lib/pipeline/calibrations";
 
 function redirect(request: Request, params: Record<string, string>): NextResponse {
@@ -100,6 +101,6 @@ export async function POST(request: Request): Promise<NextResponse> {
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     consoleLogger.warn("Operator action failed", { operator, action, reason });
-    return redirect(request, { error: reason });
+    return redirect(request, { error: publicReason(error) });
   }
 }

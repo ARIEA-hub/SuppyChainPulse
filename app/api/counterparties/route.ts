@@ -16,6 +16,7 @@ import { createCounterparty, IdentifierConflictError } from "@/lib/counterpartie
 import { maskIdentifier, redactIdentifiers } from "@/lib/security/secrets";
 import { getPool } from "@/lib/db/pool";
 import { consoleLogger } from "@/lib/logger";
+import { publicReason } from "@/lib/http/public-error";
 
 export const dynamic = "force-dynamic";
 
@@ -128,6 +129,6 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     const reason = error instanceof Error ? error.message : String(error);
     consoleLogger.warn("Counterparty could not be saved", { operator: session.operator.name, reason });
-    return NextResponse.json({ error: reason }, { status: 500 });
+    return NextResponse.json({ error: publicReason(error) }, { status: 500 });
   }
 }

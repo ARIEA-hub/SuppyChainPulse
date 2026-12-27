@@ -13,6 +13,7 @@ import { NextResponse } from "next/server";
 import { can, loadAuthConfig, readSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { getPool } from "@/lib/db/pool";
 import { consoleLogger } from "@/lib/logger";
+import { publicReason } from "@/lib/http/public-error";
 import { decideIntimation } from "@/lib/suppliers/requirements";
 import { sourceRequirement } from "@/lib/suppliers/sourcing";
 
@@ -70,6 +71,6 @@ export async function POST(request: Request): Promise<NextResponse> {
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     consoleLogger.warn("Requirement action failed", { operator, action, reason });
-    return back(request, requirementId, { error: reason });
+    return back(request, requirementId, { error: publicReason(error) });
   }
 }
