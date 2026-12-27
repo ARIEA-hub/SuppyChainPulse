@@ -2,11 +2,16 @@
 # With DOMAIN=localhost it issues a local certificate, which a browser will warn about.
 {$DOMAIN} {
 	encode gzip
+	# Forms and webhooks are small. Refuse anything larger before it reaches the application.
+	request_body {
+		max_size 1MB
+	}
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
 		-Server
 		-X-Powered-By
 	}

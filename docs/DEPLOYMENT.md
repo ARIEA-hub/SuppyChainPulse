@@ -60,7 +60,10 @@ On 2026-12-06, on one Windows machine with `DOMAIN=localhost` and generated thro
 stack built and started; every page except the open list redirected to sign-in and the API answered
 401; sign-in, sign-out and the redirects worked through HTTPS; the security headers were present; a
 backup was taken, a failed backup left no partial file, and a restore into a new database showed all
-34 migrations; a weak password was refused. **Not tested:** a public host name and real certificate,
+34 migrations; a weak password was refused. Re-checked on 2026-12-27 after a hardening pass: the
+worker can write its outbox (a persistent volume), the proxy refuses request bodies over 1 MB (413) and
+sends a permissions policy, the session cookie is `Secure`, and database or network error text no
+longer appears in redirect URLs. **Not tested:** a public host name and real certificate,
 a Linux host, real email or model providers, and load.
 
 ## What is protected
@@ -72,6 +75,8 @@ a Linux host, real email or model providers, and load.
 | No weak configuration | the preflight check blocks start-up |
 | No secrets in images | `.env.production` is excluded from git and from the image build |
 | Statutory identifiers | encrypted at rest with `IDENTIFIER_ENCRYPTION_KEY` |
+| Small requests only | the proxy refuses bodies over 1 MB |
+| Errors stay private | database and network error text goes to the server log, not to the browser |
 | Nothing sends by itself | `EMAIL_PROVIDER=file`; real sending stays a command a person runs |
 
 Secrets are kept in one file readable by the administrator. Moving them to a managed secrets service
