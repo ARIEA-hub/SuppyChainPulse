@@ -112,7 +112,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.production exec backup
 docker compose -f docker-compose.prod.yml --env-file .env.production exec backup sh /deploy/restore.sh /backups/<file>.dump scp_restored
 ```
 
-To switch to it: stop `web` and the three workers, rename the databases with `ALTER DATABASE`
+To switch to it: stop `web`, the three workers, `routing` and `backup` (all of them hold database connections, and a rename fails while any is connected), rename the databases with `ALTER DATABASE`
 (`supplychainpulse` to a dated name, `scp_restored` to `supplychainpulse`), and start them again.
 Practise this once before you need it. You also need the same `IDENTIFIER_ENCRYPTION_KEY`.
 

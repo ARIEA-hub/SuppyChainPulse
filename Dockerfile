@@ -70,6 +70,10 @@ RUN addgroup --system --gid 10001 nodejs \
 COPY --from=deps --chown=nodejs:nodejs /app/node_modules ./node_modules
 COPY --chown=nodejs:nodejs . .
 
+# The file email provider writes here. The source tree above is read-only to the worker on purpose,
+# so the one directory it writes to is created and owned separately (compose mounts a volume on it).
+RUN mkdir -p /app/outbox && chown worker:nodejs /app/outbox
+
 USER worker
 
 # Overridden per service in compose; the default is the matching pipeline worker.

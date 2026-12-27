@@ -28,6 +28,9 @@ x-worker: &worker
   image: supplychainpulse/app:prod
   env_file: [.env.production]
   environment: *app-environment
+  volumes:
+    # Messages the file provider writes survive a restart and are there to be read.
+    - outbox:/app/outbox
   depends_on:
     migrate:
       condition: service_completed_successfully
@@ -182,6 +185,7 @@ services:
     logging: *logging
 
 volumes:
+  outbox:
   pgdata:
   redisdata:
   backups:

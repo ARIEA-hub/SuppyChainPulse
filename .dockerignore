@@ -13,3 +13,7 @@ coverage
 services/routing/.venv
 data/calibration
 *.log
+.backup-*
+backups-copy
+.claude
+outbox

@@ -82,6 +82,9 @@ export function preflight(env: Env): Finding[] {
       if (value(env, key) === "") blocker(key, "is needed before a real email provider may be used.");
     }
     strong("OUTREACH_WEBHOOK_SECRET", MIN_SECRET);
+    if (provider === "resend" && value(env, "OUTREACH_WEBHOOK_SIGNING_SECRET") === "") {
+      warning("OUTREACH_WEBHOOK_SIGNING_SECRET", "is not set: Resend bounce and complaint webhooks are accepted on the shared secret alone, without checking the provider's signature.");
+    }
   }
 
   if (value(env, "EMAIL_SKIP_DNS_CHECK_REASON") !== "") warning("EMAIL_SKIP_DNS_CHECK_REASON", "is set: the sender domain check is being overridden.");

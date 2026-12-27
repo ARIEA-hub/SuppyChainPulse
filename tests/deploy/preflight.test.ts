@@ -60,3 +60,27 @@ describe("deployment preflight", () => {
     expect(JSON.stringify(preflight(env))).not.toMatch(/zq/);
   });
 });
+
+describe("deployment preflight: webhook signature", () => {
+  const real = () => ({
+    ...good(),
+    EMAIL_PROVIDER: "resend",
+    RESEND_API_KEY: secret(),
+    EMAIL_FROM_ADDRESS: "ops@acme-fab.com",
+    OUTREACH_SENDER_LEGAL_NAME: "Acme Fab LLC",
+    OUTREACH_SENDER_POSTAL_ADDRESS: "1 Main St, Columbus, OH 43215",
+    OUTREACH_PUBLIC_BASE_URL: "https://pulse.acme-fab.com",
+    OUTREACH_WEBHOOK_SECRET: secret(),
+  });
+
+  it("warns, without blocking, when Resend webhooks have no signing secret", () => {
+    const findings = preflight(real());
+    expect(findings.filter((f) => f.level === "blocker")).toEqual([]);
+    expect(findings.map((f) => f.setting)).toContain("OUTREACH_WEBHOOK_SIGNING_SECRET");
+  });
+
+  it("is quiet once the signing secret is set", () => {
+    const findings = preflight({ ...real(), OUTREACH_WEBHOOK_SIGNING_SECRET: secret() });
+    expect(findings.map((f) => f.setting)).not.toContain("OUTREACH_WEBHOOK_SIGNING_SECRET");
+  });
+});
