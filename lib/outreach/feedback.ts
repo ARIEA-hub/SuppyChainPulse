@@ -166,7 +166,14 @@ export function parseFeedback(provider: FeedbackProvider, payload: unknown): Par
 
 type Queryable = Pick<Pool | PoolClient, "query">;
 
-/** Write the events to the suppression list. Idempotent: a replayed webhook changes nothing. */
+/**
+ * Write the events to the suppression list, and record that the provider reported each one.
+ * Idempotent: a replayed webhook changes nothing.
+ *
+ * Both writes are needed. The suppression list keeps the first reason an address was suppressed
+ * for and never changes it, so a complaint about an address that had already bounced would not show
+ * there; `feedback_events` is what the complaint rate counts from.
+ */
 export async function ingestFeedback(
   db: Queryable,
   provider: FeedbackProvider,
@@ -175,6 +182,12 @@ export async function ingestFeedback(
   const suppressed: string[] = [];
   for (const event of events) {
     await suppressEmail(db, event.address, event.reason, `webhook:${provider}`, event.detail);
+    await db.query(
+      `INSERT INTO feedback_events (email_normalized, kind, source, detail)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (email_normalized, kind) DO NOTHING`,
+      [normalizeEmail(event.address), event.reason, `webhook:${provider}`, event.detail ?? null],
+    );
     suppressed.push(normalizeEmail(event.address));
   }
   return { suppressed: [...new Set(suppressed)] };

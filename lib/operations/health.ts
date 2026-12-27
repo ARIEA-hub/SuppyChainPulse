@@ -488,12 +488,19 @@ const complaintRate: HealthCheck<ComplaintFacts> = {
             AND completed_at <= $1::timestamptz
        )
        SELECT (SELECT count(*) FROM window_sent)::text AS sent,
-              (SELECT count(*) FROM email_suppressions s
-                WHERE s.reason = 'complaint'
-                  AND s.email_normalized IN (SELECT recipient FROM window_sent))::text AS complaints,
-              (SELECT count(*) FROM email_suppressions s
-                WHERE s.reason = 'hard_bounce'
-                  AND s.email_normalized IN (SELECT recipient FROM window_sent))::text AS hard_bounces`,
+              -- Two sources, counted once per address: what the provider reported, and what the
+              -- suppression list says. The list alone misses a complaint about an address that
+              -- was already suppressed for another reason, which keeps only its first reason.
+              (SELECT count(DISTINCT x.email_normalized) FROM (
+                  SELECT email_normalized FROM feedback_events WHERE kind = 'complaint'
+                  UNION
+                  SELECT email_normalized FROM email_suppressions WHERE reason = 'complaint'
+                ) x WHERE x.email_normalized IN (SELECT recipient FROM window_sent))::text AS complaints,
+              (SELECT count(DISTINCT x.email_normalized) FROM (
+                  SELECT email_normalized FROM feedback_events WHERE kind = 'hard_bounce'
+                  UNION
+                  SELECT email_normalized FROM email_suppressions WHERE reason = 'hard_bounce'
+                ) x WHERE x.email_normalized IN (SELECT recipient FROM window_sent))::text AS hard_bounces`,
       [now.toISOString(), config.complaintWindowDays],
     );
 
@@ -607,12 +614,21 @@ const complaintRate: HealthCheck<ComplaintFacts> = {
     }
 
     const stop = finding.status === "blocked";
+    // Say what actually tripped it: an alert driven by bounces must not claim nobody complained.
+    const spam = `${f.complaints} of ${f.sent} ${plural(f.sent, "email was", "emails were")} reported as spam`;
+    const bounced = `${f.hardBounces} of ${f.sent} ${plural(f.sent, "email", "emails")} bounced for good`;
+    const what =
+      f.driver === "bounces"
+        ? `${bounced} in the last ${f.windowDays} days (${spam}).`
+        : f.driver === "both"
+          ? `${spam} and ${bounced} in the last ${f.windowDays} days.`
+          : `${spam} in the last ${f.windowDays} days.`;
     return {
       plain: {
         title: stop ? `${driverPlain} — stop sending` : `${driverPlain} — keep an eye on it`,
         detail: stop
-          ? `${f.complaints} of ${f.sent} ${plural(f.sent, "email was", "emails were")} reported as spam in the last ${f.windowDays} days. Past about 3 in 1,000, Gmail starts sending our emails to spam or refusing them, and a damaged reputation is slow to repair.${noisy}`
-          : `${f.complaints} of ${f.sent} ${plural(f.sent, "email was", "emails were")} reported as spam in the last ${f.windowDays} days. That is higher than Gmail likes to see, though not yet at the point where it penalises us.${noisy}`,
+          ? `${what} Past about 3 in 1,000 spam reports, Gmail starts sending our emails to spam or refusing them, and a damaged reputation is slow to repair.${noisy}`
+          : `${what} That is higher than we like to see, though not yet at the point where a mailbox provider penalises us.${noisy}`,
         action: stop
           ? "Do not send more until your operations team has looked at who is complaining and why."
           : "Ask your operations team to look at who is complaining before sending more.",

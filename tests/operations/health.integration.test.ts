@@ -18,6 +18,7 @@ import {
 } from "@/lib/operations/health";
 import { buildReadouts } from "@/lib/operations/readout";
 import { loadOperationsSnapshot } from "@/lib/operations/snapshot";
+import { ingestFeedback } from "@/lib/outreach/feedback";
 import { loadPipelineConfig } from "@/lib/pipeline/config";
 import { createTestPool, hasTestDb, resetSchema } from "../helpers/db";
 
@@ -52,7 +53,7 @@ describe.skipIf(!hasTestDb)("silent-failure health checks", () => {
   });
   beforeEach(async () => {
     now = new Date();
-    await pool.query("TRUNCATE email_deliveries, email_suppressions, unsubscribe_tokens, job_heartbeats CASCADE");
+    await pool.query("TRUNCATE email_deliveries, email_suppressions, feedback_events, unsubscribe_tokens, job_heartbeats CASCADE");
     // Every source starts freshly registered and never polled.
     await pool.query("UPDATE regulatory_sources SET enabled = (api_base IS NOT NULL), last_polled_at = NULL, created_at = $1::timestamptz", [
       daysAgo(0.5),
@@ -264,6 +265,50 @@ describe.skipIf(!hasTestDb)("silent-failure health checks", () => {
 
       await suppress(addresses.slice(2, 3), "complaint");
       expect((await run())["complaint-rate"]).toMatchObject({ status: "blocked", severity: "blocked" });
+    });
+
+    it("counts a complaint about an address that was already suppressed for another reason", async () => {
+      // The suppression list keeps only the first reason and never changes it, so a complaint that
+      // arrives after an unsubscribe or a bounce used to vanish from the rate that says "stop sending".
+      const addresses = await sent(1000);
+      const three = addresses.slice(0, 3);
+      await suppress(three, "unsubscribe");
+
+      await ingestFeedback(
+        pool,
+        "resend",
+        three.map((address) => ({ address, reason: "complaint" as const, detail: "test" })),
+      );
+      // A replayed webhook changes nothing.
+      await ingestFeedback(
+        pool,
+        "resend",
+        three.map((address) => ({ address, reason: "complaint" as const, detail: "test" })),
+      );
+
+      const result = (await run())["complaint-rate"];
+      expect(result.facts).toMatchObject({ complaints: 3 });
+      expect(result).toMatchObject({ status: "blocked" });
+    });
+
+    it("refuses to edit or delete a recorded complaint", async () => {
+      const [address] = await sent(1);
+      await ingestFeedback(pool, "resend", [{ address, reason: "complaint", detail: "test" }]);
+      await expect(pool.query("DELETE FROM feedback_events")).rejects.toThrow(/append-only/);
+      await expect(pool.query("UPDATE feedback_events SET kind = 'hard_bounce'")).rejects.toThrow(/append-only/);
+    });
+
+    it("explains a bounce-driven alert as bounces, not as spam reports", async () => {
+      const addresses = await sent(1000);
+      await suppress(addresses.slice(0, 50), "hard_bounce");
+
+      const finding = (await run())["complaint-rate"];
+      const check = HEALTH_CHECKS.find((c) => c.id === "complaint-rate")!;
+      const plain = check.describe(finding as never).plain;
+
+      expect(finding.facts).toMatchObject({ driver: "bounces" });
+      expect(plain.detail).toMatch(/50 of 1000 emails bounced for good/);
+      expect(plain.detail).toMatch(/0 of 1000 emails were reported as spam/); // stated, but as context
     });
 
     it("counts only complaints from the people actually mailed in the window", async () => {

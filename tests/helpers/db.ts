@@ -45,7 +45,7 @@ export async function truncateAll(pool: Pool): Promise<void> {
     `TRUNCATE matched_opportunities, contractors, macro_signals, regulatory_policies, trade_lanes,
              trade_nodes, email_suppressions, unsubscribe_tokens, consent_records,
              contractor_screening_results, cached_denied_parties, sanctions_list_snapshots,
-             geographic_hazard_zones, match_verifications CASCADE`,
+             geographic_hazard_zones, match_verifications, feedback_events CASCADE`,
   );
 }
 

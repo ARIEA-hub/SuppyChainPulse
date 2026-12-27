@@ -214,6 +214,7 @@ describe.skipIf(!hasTestDb)("schema + migration runner", () => {
         "0032_outcome_events.sql",
         "0033_first_seen.sql",
         "0034_safe_to_say.sql",
+        "0035_feedback_events.sql",
       ]);
     });
 
